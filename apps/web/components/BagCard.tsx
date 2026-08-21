@@ -104,7 +104,7 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
           )}
 
           {/* Frozen portion alongside coffee still in the tube */}
-          {!isFrozen && pools.hasFrozenPortion && bag.frozenGrams && bag.frozenGrams > 0 && (
+          {!isFrozen && pools.hasFrozenPortion && (bag.frozenGrams ?? 0) > 0 && (
             <p className="text-xs text-cyan-600 mt-1">
               ❄ {bag.frozenGrams}g frozen
               {pools.frozenDaysOffRoast !== null
@@ -166,7 +166,7 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
             </button>
           )}
           {/* Thaw portion button */}
-          {!isFrozen && bag.frozenGrams && bag.frozenGrams > 0 && onThawPortion && (
+          {!isFrozen && (bag.frozenGrams ?? 0) > 0 && onThawPortion && (
             <button
               onClick={(e) => {
                 e.stopPropagation();

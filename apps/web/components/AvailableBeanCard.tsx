@@ -140,7 +140,7 @@ export function AvailableBeanCard({ bag, methodId, onTubePositionChange, onFreez
       </Link>
 
       {/* Frozen portion indicator */}
-      {bag.frozenGrams && bag.frozenGrams > 0 && (
+      {(bag.frozenGrams ?? 0) > 0 && (
         <div className="mt-2 flex items-center gap-2">
           <span className="badge bg-cyan-50 text-cyan-600 text-xs">
             ❄ {bag.frozenGrams}g frozen
