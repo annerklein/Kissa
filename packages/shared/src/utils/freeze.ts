@@ -424,7 +424,10 @@ export function describeBagPools(state: BagFreezeState, now: Date = new Date()):
     ambientDaysOffRoast: ambientDaysOffRoast(state, now),
     frozenDaysOffRoast: isFrozenAtAll ? frozenDaysOffRoast(state, now) : null,
     currentFreezeDays: currentFreezeDays(state, now),
-    hasFrozenPortion: isFrozenAtAll && (!tracked || ambientGrams(state) > 0),
+    // "A portion is frozen" means some frozen *and* some still in the tube,
+    // which is only expressible when the bag tracks grams. An untracked bag is
+    // all-or-nothing, so it is fully frozen, never partially.
+    hasFrozenPortion: isFrozenAtAll && tracked && ambientGrams(state) > 0,
     isFullyFrozen: isFrozenAtAll && (!tracked || ambientGrams(state) <= 0),
     tracksGrams: tracked,
   };

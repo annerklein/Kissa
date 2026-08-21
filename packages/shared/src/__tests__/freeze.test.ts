@@ -645,3 +645,39 @@ describe('formatBagAge', () => {
     expect(formatBagAge(bag(), day(1))).toBe('1 day off roast');
   });
 });
+
+// ---------------------------------------------------------------------------
+// describeBagPools flags
+// ---------------------------------------------------------------------------
+describe('describeBagPools', () => {
+  it('never reports a bag as both partially and fully frozen', () => {
+    const cases: BagFreezeState[] = [
+      bag(),
+      ok(freezeBag(bag(), { grams: 100, now: day(2) })).state,
+      ok(freezeBag(bag(), { now: day(2) })).state,
+      ok(freezeBag(untrackedBag(), { now: day(2) })).state,
+      untrackedBag(),
+      bag({ status: 'FINISHED', remainingGrams: 0, frozenGrams: 0 }),
+    ];
+
+    for (const s of cases) {
+      const p = describeBagPools(s, day(10));
+      expect(p.hasFrozenPortion && p.isFullyFrozen).toBe(false);
+    }
+  });
+
+  it('treats an untracked frozen bag as fully frozen, not partially', () => {
+    const s = ok(freezeBag(untrackedBag(), { now: day(2) })).state;
+    const p = describeBagPools(s, day(10));
+    expect(p.isFullyFrozen).toBe(true);
+    expect(p.hasFrozenPortion).toBe(false);
+    expect(p.tracksGrams).toBe(false);
+  });
+
+  it('treats a split bag as partially frozen', () => {
+    const s = ok(freezeBag(bag(), { grams: 100, now: day(2) })).state;
+    const p = describeBagPools(s, day(10));
+    expect(p.hasFrozenPortion).toBe(true);
+    expect(p.isFullyFrozen).toBe(false);
+  });
+});
