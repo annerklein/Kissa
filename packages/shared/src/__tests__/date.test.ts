@@ -31,34 +31,34 @@ describe('formatRoastDate', () => {
     expect(formatRoastDate(new Date())).toBe('Roasted today');
   });
 
-  it('returns "Roasted yesterday" for yesterday', () => {
-    expect(formatRoastDate(daysAgo(1))).toBe('Roasted yesterday');
+  it('returns "1 day off roast" for yesterday', () => {
+    expect(formatRoastDate(daysAgo(1))).toBe('1 day off roast');
   });
 
-  it('returns "N days off roast" for 2-6 days ago', () => {
+  it('returns exact "N days off roast" rather than rounding to weeks', () => {
     expect(formatRoastDate(daysAgo(3))).toBe('3 days off roast');
     expect(formatRoastDate(daysAgo(6))).toBe('6 days off roast');
+    expect(formatRoastDate(daysAgo(7))).toBe('7 days off roast');
+    expect(formatRoastDate(daysAgo(14))).toBe('14 days off roast');
+    expect(formatRoastDate(daysAgo(21))).toBe('21 days off roast');
+    expect(formatRoastDate(daysAgo(60))).toBe('60 days off roast');
   });
 
-  it('returns "1 week off roast" for 7-13 days ago', () => {
-    expect(formatRoastDate(daysAgo(7))).toBe('1 week off roast');
-    expect(formatRoastDate(daysAgo(10))).toBe('1 week off roast');
+  it('subtracts frozen days when a frozen-day offset is supplied', () => {
+    // A bag roasted 65 days ago that spent 60 of those days frozen is
+    // effectively 5 days off roast.
+    expect(formatRoastDate(daysAgo(65), 60)).toBe('5 days off roast');
+    expect(formatRoastDate(daysAgo(65), 64)).toBe('1 day off roast');
+    expect(formatRoastDate(daysAgo(65), 65)).toBe('Roasted today');
   });
 
-  it('returns "2 weeks off roast" for 14-20 days ago', () => {
-    expect(formatRoastDate(daysAgo(14))).toBe('2 weeks off roast');
-    expect(formatRoastDate(daysAgo(18))).toBe('2 weeks off roast');
+  it('never reports a negative age if the offset exceeds elapsed time', () => {
+    expect(formatRoastDate(daysAgo(10), 999)).toBe('Roasted today');
   });
 
-  it('returns "3 weeks off roast" for 21-27 days ago', () => {
-    expect(formatRoastDate(daysAgo(21))).toBe('3 weeks off roast');
-    expect(formatRoastDate(daysAgo(25))).toBe('3 weeks off roast');
-  });
-
-  it('returns formatted date for 28+ days ago', () => {
-    const result = formatRoastDate(daysAgo(60));
-    // Should be a locale-formatted short date like "Dec 15"
-    expect(result).toMatch(/\w{3}\s+\d{1,2}/);
+  it('ignores a zero or negative frozen-day offset', () => {
+    expect(formatRoastDate(daysAgo(10), 0)).toBe('10 days off roast');
+    expect(formatRoastDate(daysAgo(10), -5)).toBe('10 days off roast');
   });
 });
 
