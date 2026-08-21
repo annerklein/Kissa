@@ -286,6 +286,12 @@ export const BrewLogCreateSchema = z.object({
   parameters: BrewParametersSchema.optional(),
   notes: z.string().optional(),
   daysOffRoast: z.number().int().min(0).nullable().optional(),
+  /**
+   * Take the dose out of the bag's frozen pool instead of the tube. The rest of
+   * the freezer keeps its paused clock, and the brew records the frozen pool's
+   * age rather than the tube's.
+   */
+  fromFrozen: z.boolean().optional(),
 });
 
 export type BrewLogCreate = z.infer<typeof BrewLogCreateSchema>;

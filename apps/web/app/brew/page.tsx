@@ -12,21 +12,32 @@ import { Logo } from '../../components/Logo';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || (typeof window !== 'undefined' ? `http://${window.location.hostname}:3001` : 'http://localhost:3001');
 
-async function fetchBrewScreen(bagId: string, methodId: string) {
+async function fetchBrewScreen(bagId: string, methodId: string, fromFrozen: boolean) {
   const res = await fetch(
-    `${API_URL}/api/brews/screen?bagId=${bagId}&methodId=${methodId}`
+    `${API_URL}/api/brews/screen?bagId=${bagId}&methodId=${methodId}` +
+      (fromFrozen ? '&fromFrozen=1' : '')
   );
   if (!res.ok) throw new Error('Failed to fetch brew data');
   return res.json();
 }
 
-async function createBrew(data: { bagId: string; methodId: string; parameters?: any }) {
+async function createBrew(data: {
+  bagId: string;
+  methodId: string;
+  parameters?: any;
+  fromFrozen?: boolean;
+}) {
   const res = await fetch(`${API_URL}/api/brews`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error('Failed to create brew');
+  if (!res.ok) {
+    // The API refuses a frozen brew that would overdraw the freezer, and
+    // explains why. Show that instead of a generic failure.
+    const detail = await res.json().catch(() => null);
+    throw new Error(detail?.message || `Failed to create brew (${res.status})`);
+  }
   return res.json();
 }
 
@@ -79,6 +90,9 @@ function BrewPageContent() {
 
   const bagId = searchParams.get('bagId');
   const methodId = searchParams.get('methodId');
+  // Brewing straight from the freezer: the dose comes out of the frozen pool
+  // and the recipe is dialled against the frozen coffee's paused age.
+  const fromFrozen = searchParams.get('fromFrozen') === '1';
 
   const [servings, setServings] = useState(1);
   const [gramsPerServing, setGramsPerServing] = useState(15);
@@ -88,11 +102,11 @@ function BrewPageContent() {
   // Reset initialization when bag or method changes
   React.useEffect(() => {
     setHasInitializedServings(false);
-  }, [bagId, methodId]);
+  }, [bagId, methodId, fromFrozen]);
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['brew-screen', bagId, methodId],
-    queryFn: () => fetchBrewScreen(bagId!, methodId!),
+    queryKey: ['brew-screen', bagId, methodId, fromFrozen],
+    queryFn: () => fetchBrewScreen(bagId!, methodId!, fromFrozen),
     enabled: !!bagId && !!methodId,
   });
 
@@ -167,6 +181,16 @@ function BrewPageContent() {
   const water = scaledRecipe.ratio ? dose * scaledRecipe.ratio : 0;
   const scaleFactor = scaledRecipe.dose ? dose / scaledRecipe.dose : 1;
 
+  // How much coffee the chosen pool actually holds, so a frozen brew can be
+  // stopped here rather than refused by the API after the coffee is ground.
+  const availableGrams: number | null | undefined = data?.availableGrams;
+  const sourceDaysOffRoast: number | null | undefined = data?.sourceDaysOffRoast;
+  const overdrawn =
+    fromFrozen &&
+    availableGrams !== null &&
+    availableGrams !== undefined &&
+    dose > availableGrams;
+
   const brewData = {
     bagId: bag.id,
     methodId: method.id,
@@ -177,6 +201,7 @@ function BrewPageContent() {
       waterTemp: scaledRecipe.waterTemp,
       grindSize: targetSetting,
     },
+    ...(fromFrozen ? { fromFrozen: true } : {}),
   };
 
   const handleBrewAndRate = () => {
@@ -262,7 +287,12 @@ function BrewPageContent() {
               <span className="px-3 sm:px-4 py-1 sm:py-1.5 bg-white/20 rounded-full text-xs sm:text-sm font-semibold tracking-wide backdrop-blur-sm">
                 {method.displayName}
               </span>
-              {bag.tubePosition && (
+              {fromFrozen && (
+                <span className="px-3 sm:px-4 py-1 sm:py-1.5 bg-cyan-400/30 rounded-full text-xs sm:text-sm font-semibold tracking-wide backdrop-blur-sm">
+                  ❄ From frozen
+                </span>
+              )}
+              {!fromFrozen && bag.tubePosition && (
                 <span className="px-2.5 sm:px-3 py-1 sm:py-1.5 bg-amber-500/30 rounded-full text-xs sm:text-sm font-semibold tracking-wide backdrop-blur-sm flex items-center gap-1">
                   <span className="text-amber-200">Tube:</span>
                   <span>{bag.tubePosition === 'LEFT' ? 'L' : bag.tubePosition === 'MIDDLE' ? 'M' : 'R'}</span>
@@ -275,6 +305,29 @@ function BrewPageContent() {
 
       {/* Content */}
       <div className="max-w-2xl mx-auto px-3 sm:px-4 -mt-4 pb-36">
+        {fromFrozen && (
+          <div className="card bg-cyan-50 border border-cyan-200 mb-3">
+            <p className="text-sm text-cyan-800 font-medium">
+              Brewing straight from the freezer
+            </p>
+            <p className="text-xs text-cyan-700 mt-1">
+              {availableGrams !== null && availableGrams !== undefined
+                ? `${availableGrams}g frozen available`
+                : 'Frozen portion'}
+              {sourceDaysOffRoast !== null && sourceDaysOffRoast !== undefined
+                ? ` · ${sourceDaysOffRoast} day${sourceDaysOffRoast === 1 ? '' : 's'} off roast (clock paused)`
+                : ''}
+              . This dose comes out of the frozen amount; the rest stays frozen.
+            </p>
+            {overdrawn && (
+              <p className="text-xs text-red-600 mt-2 font-medium" role="alert">
+                This recipe needs {dose}g but only {availableGrams}g is frozen. Reduce
+                the servings, or thaw some first.
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Grinder Card */}
         <div className="animate-slide-up" style={{ animationDelay: '0.1s' }}>
           <GrinderCard
@@ -313,7 +366,7 @@ function BrewPageContent() {
         <div className="max-w-2xl mx-auto space-y-2">
           <button
             onClick={handleBrewAndRate}
-            disabled={brewMutation.isPending}
+            disabled={brewMutation.isPending || overdrawn}
             className="w-full btn-primary py-4 text-lg font-semibold flex items-center justify-center gap-2"
           >
             {brewMutation.isPending && lastAction === 'rate' ? (
@@ -330,7 +383,7 @@ function BrewPageContent() {
           </button>
           <button
             onClick={handleJustBrew}
-            disabled={brewMutation.isPending}
+            disabled={brewMutation.isPending || overdrawn}
             className="w-full py-3 text-sm font-medium text-coffee-500 hover:text-coffee-700 transition-colors flex items-center justify-center gap-1.5"
           >
             {brewMutation.isPending && lastAction === 'log' ? (
@@ -342,6 +395,14 @@ function BrewPageContent() {
               'Just Brew — skip rating'
             )}
           </button>
+
+          {brewMutation.isError && (
+            <p className="mt-2 text-sm text-red-600 text-center" role="alert">
+              {brewMutation.error instanceof Error
+                ? brewMutation.error.message
+                : 'Could not log that brew.'}
+            </p>
+          )}
         </div>
       </div>
     </main>

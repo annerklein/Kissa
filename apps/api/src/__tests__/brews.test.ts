@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { prisma } from '../db/client.js';
 import {
   getApp,
   closeApp,
@@ -738,6 +739,217 @@ describe('Brews API', () => {
       );
       expect(screenAfter.pendingAdjustment).toBeNull();
       expect(screenAfter.scaledRecipe.grindSize).toBe(22);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Brewing from frozen
+  // ---------------------------------------------------------------------------
+  describe('brewing from frozen', () => {
+    async function frozenBag(opts: { size?: number; freeze?: number } = {}) {
+      const b = await createBean(app, roaster.id, `Frozen Brew Bean ${Math.random()}`);
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/beans/${b.id}/recipes/${v60.id}`,
+        payload: { grinderTarget: 25 },
+      });
+      const bg = await createBag(app, b.id, {
+        bagSizeGrams: opts.size ?? 250,
+        isAvailable: true,
+      });
+      await app.inject({
+        method: 'POST',
+        url: `/api/bags/${bg.id}/freeze`,
+        payload: opts.freeze === undefined ? {} : { grams: opts.freeze },
+      });
+      return { bean: b, bag: bg };
+    }
+
+    it('takes the dose out of the freezer, not the tube', async () => {
+      const { bag: bg } = await frozenBag({ size: 250, freeze: 200 });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/brews',
+        payload: {
+          bagId: bg.id,
+          methodId: v60.id,
+          parameters: { dose: 18, grindSize: 25 },
+          fromFrozen: true,
+        },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(json(res).brewedFromFrozen).toBe(true);
+
+      const after = json(await app.inject({ method: 'GET', url: `/api/bags/${bg.id}` }));
+      expect(after.frozenGrams).toBe(182); // 200 - 18
+      expect(after.remainingGrams).toBe(50); // tube untouched
+    });
+
+    it('leaves the remaining frozen coffee paused at the same age', async () => {
+      const { bag: bg } = await frozenBag({ size: 250, freeze: 200 });
+      const before = json(await app.inject({ method: 'GET', url: `/api/bags/${bg.id}` }));
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/brews',
+        payload: {
+          bagId: bg.id,
+          methodId: v60.id,
+          parameters: { dose: 18, grindSize: 25 },
+          fromFrozen: true,
+        },
+      });
+
+      const after = json(await app.inject({ method: 'GET', url: `/api/bags/${bg.id}` }));
+      expect(after.frozenAt).toBe(before.frozenAt);
+      expect(after.pools.frozenDaysOffRoast).toBe(before.pools.frozenDaysOffRoast);
+    });
+
+    it('records the frozen age, not today\'s age', async () => {
+      // Bag roasted 60 days ago but frozen since day 5.
+      const b = await createBean(app, roaster.id, 'Old Frozen Bean');
+      const bg = await createBag(app, b.id, { bagSizeGrams: 250, isAvailable: true });
+      await prisma.bag.update({
+        where: { id: bg.id },
+        data: {
+          roastDate: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
+          frozenAt: new Date(Date.now() - 55 * 24 * 60 * 60 * 1000),
+          frozenGrams: 250,
+          remainingGrams: 0,
+          frozenBankedDays: 0,
+          status: 'FROZEN',
+          isAvailable: false,
+        },
+      });
+
+      const brew = json(
+        await app.inject({
+          method: 'POST',
+          url: '/api/brews',
+          payload: {
+            bagId: bg.id,
+            methodId: v60.id,
+            parameters: { dose: 18, grindSize: 25 },
+            fromFrozen: true,
+          },
+        })
+      );
+
+      // Frozen at day 5 of 60, so the coffee is 5 days off roast.
+      expect(brew.daysOffRoast).toBe(5);
+    });
+
+    it('refuses a dose larger than the frozen pool, and changes nothing', async () => {
+      const { bag: bg } = await frozenBag({ size: 20, freeze: 20 });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/brews',
+        payload: {
+          bagId: bg.id,
+          methodId: v60.id,
+          parameters: { dose: 40, grindSize: 25 },
+          fromFrozen: true,
+        },
+      });
+      expect(res.statusCode).toBe(409);
+      expect(json(res).message).toMatch(/only 20g is frozen/i);
+
+      // Nothing deducted, no brew logged.
+      const after = json(await app.inject({ method: 'GET', url: `/api/bags/${bg.id}` }));
+      expect(after.frozenGrams).toBe(20);
+      const brews = json(await app.inject({ method: 'GET', url: `/api/brews?bagId=${bg.id}` }));
+      expect(brews).toHaveLength(0);
+    });
+
+    it('requires a dose so it knows how much to take out', async () => {
+      const { bag: bg } = await frozenBag({ size: 250, freeze: 100 });
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/brews',
+        payload: { bagId: bg.id, methodId: v60.id, fromFrozen: true },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(json(res).message).toMatch(/dose is required/i);
+    });
+
+    it('refuses when nothing is frozen', async () => {
+      const b = await createBean(app, roaster.id, 'Not Frozen Bean');
+      const bg = await createBag(app, b.id, { bagSizeGrams: 250, isAvailable: true });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/brews',
+        payload: {
+          bagId: bg.id,
+          methodId: v60.id,
+          parameters: { dose: 18 },
+          fromFrozen: true,
+        },
+      });
+      expect(res.statusCode).toBe(409);
+      expect(json(res).message).toMatch(/nothing frozen/i);
+    });
+
+    it('finishes the bag when the last frozen gram is brewed', async () => {
+      const { bag: bg } = await frozenBag({ size: 18, freeze: 18 });
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/brews',
+        payload: {
+          bagId: bg.id,
+          methodId: v60.id,
+          parameters: { dose: 18, grindSize: 25 },
+          fromFrozen: true,
+        },
+      });
+
+      const after = json(await app.inject({ method: 'GET', url: `/api/bags/${bg.id}` }));
+      expect(after.frozenGrams).toBe(0);
+      expect(after.status).toBe('FINISHED');
+      expect(after.frozenAt).toBeNull();
+    });
+
+    it('an ordinary brew still comes out of the tube', async () => {
+      const { bag: bg } = await frozenBag({ size: 250, freeze: 100 });
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/brews',
+        payload: {
+          bagId: bg.id,
+          methodId: v60.id,
+          parameters: { dose: 18, grindSize: 25 },
+        },
+      });
+
+      const after = json(await app.inject({ method: 'GET', url: `/api/bags/${bg.id}` }));
+      expect(after.remainingGrams).toBe(132); // 150 - 18
+      expect(after.frozenGrams).toBe(100); // freezer untouched
+    });
+
+    it('the brew screen reports which pool it will draw from', async () => {
+      const { bag: bg } = await frozenBag({ size: 250, freeze: 200 });
+
+      const ambient = json(
+        await app.inject({
+          method: 'GET',
+          url: `/api/brews/screen?bagId=${bg.id}&methodId=${v60.id}`,
+        })
+      );
+      expect(ambient.source).toBe('ambient');
+      expect(ambient.availableGrams).toBe(50);
+
+      const frozen = json(
+        await app.inject({
+          method: 'GET',
+          url: `/api/brews/screen?bagId=${bg.id}&methodId=${v60.id}&fromFrozen=1`,
+        })
+      );
+      expect(frozen.source).toBe('frozen');
+      expect(frozen.availableGrams).toBe(200);
     });
   });
 

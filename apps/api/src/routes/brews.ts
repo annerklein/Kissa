@@ -1,9 +1,18 @@
 import { FastifyInstance } from 'fastify';
 import { prisma } from '../db/client.js';
-import { BrewLogCreateSchema, BrewLogRatingSchema, computeSmartScore, ambientDaysOffRoast } from '@kissa/shared';
+import {
+  BrewLogCreateSchema,
+  BrewLogRatingSchema,
+  computeSmartScore,
+  ambientDaysOffRoast,
+  frozenDaysOffRoast,
+  consumeFrozen,
+  describeBagPools,
+  type FreezeOutcome,
+} from '@kissa/shared';
 import type { SuggestionAdjustment } from '@kissa/shared';
 import { generateSuggestion } from '../recommendation/engine.js';
-import { toFreezeState } from './bags.js';
+import { toFreezeState, toBagUpdate } from './bags.js';
 
 /** Keep a computed recipe value inside the range the schemas accept. */
 function clamp(value: number, min: number, max: number): number {
@@ -35,7 +44,12 @@ export async function brewsRoutes(server: FastifyInstance) {
 
   // GET /api/brews/screen (for brew screen data)
   server.get('/brews/screen', async (request, reply) => {
-    const { bagId, methodId } = request.query as { bagId: string; methodId: string };
+    const { bagId, methodId, fromFrozen } = request.query as {
+      bagId: string;
+      methodId: string;
+      fromFrozen?: string;
+    };
+    const brewingFromFrozen = fromFrozen === 'true' || fromFrozen === '1';
 
     if (!bagId || !methodId) {
       return reply.status(400).send({
@@ -131,6 +145,8 @@ export async function brewsRoutes(server: FastifyInstance) {
       water = undefined;
     }
 
+    const pools = describeBagPools(toFreezeState(bag));
+
     return {
       bag,
       method: {
@@ -142,6 +158,15 @@ export async function brewsRoutes(server: FastifyInstance) {
       recipe: recipeRecord,
       currentGrinderSetting: grinder?.currentSetting || 20,
       pendingAdjustment,
+      pools,
+      // Which pool this brew will draw from, how old that coffee is, and how
+      // much of it there is — so the screen can cap the dose rather than let a
+      // brew be rejected after the user has already ground the coffee.
+      source: brewingFromFrozen ? 'frozen' : 'ambient',
+      sourceDaysOffRoast: brewingFromFrozen
+        ? pools.frozenDaysOffRoast
+        : pools.ambientDaysOffRoast,
+      availableGrams: brewingFromFrozen ? pools.frozenGrams : pools.ambientGrams,
       scaledRecipe: {
         dose,
         water,
@@ -200,7 +225,31 @@ export async function brewsRoutes(server: FastifyInstance) {
       });
     }
 
-    const { parameters, ...rest } = body.data;
+    const { parameters, fromFrozen, ...rest } = body.data;
+
+    // Resolve the bag first: brewing from frozen can be refused, and nothing
+    // should be written (grinder moved, grams deducted) if it is going to be.
+    const bag = await prisma.bag.findUnique({ where: { id: rest.bagId } });
+    if (!bag) {
+      return reply.status(404).send({ error: 'NotFound', message: 'Bag not found' });
+    }
+
+    // Brewing from frozen takes the dose out of the freezer and leaves the rest
+    // of the frozen pool paused at the same instant.
+    let frozenOutcome: FreezeOutcome | null = null;
+    if (fromFrozen) {
+      const dose = parameters?.dose;
+      if (!dose) {
+        return reply.status(400).send({
+          error: 'ValidationError',
+          message: 'A dose is required when brewing from frozen, so it can be taken out of the freezer.',
+        });
+      }
+      frozenOutcome = consumeFrozen(toFreezeState(bag), { grams: dose });
+      if (!frozenOutcome.ok) {
+        return reply.status(409).send({ error: 'InvalidTransition', message: frozenOutcome.error });
+      }
+    }
 
     // Update grinder setting to match the recipe's grind size
     if (parameters?.grindSize) {
@@ -221,23 +270,27 @@ export async function brewsRoutes(server: FastifyInstance) {
       }
     }
 
-    // Fetch bag for gram tracking and days-off-roast calculation
-    const bag = await prisma.bag.findUnique({ where: { id: rest.bagId } });
+    // Effective days off roast for the coffee actually brewed, from whichever
+    // pool it came out of. Recorded now because it can only be computed
+    // correctly at brew time — see the backfill note in maintenance/backfill.ts.
+    let daysOffRoast: number | null = null;
 
-    // Deduct dose from bag's remainingGrams if tracked
-    if (parameters?.dose && bag?.remainingGrams !== null && bag?.remainingGrams !== undefined) {
-      const newRemaining = Math.max(0, bag.remainingGrams - Math.round(parameters.dose));
+    if (frozenOutcome?.ok) {
+      // Age of the coffee in the freezer, which is paused, not today's age.
+      daysOffRoast = frozenDaysOffRoast(toFreezeState(bag));
       await prisma.bag.update({
         where: { id: rest.bagId },
-        data: { remainingGrams: newRemaining },
+        data: toBagUpdate(frozenOutcome.state),
       });
-    }
-
-    // Effective days off roast for the coffee actually brewed. Recorded now
-    // because it can only be computed correctly at brew time — see the backfill
-    // note in app.ts.
-    let daysOffRoast: number | null = null;
-    if (bag?.roastDate) {
+    } else {
+      // Deduct the dose from the tube if this bag tracks grams.
+      if (parameters?.dose && bag.remainingGrams !== null && bag.remainingGrams !== undefined) {
+        const newRemaining = Math.max(0, bag.remainingGrams - Math.round(parameters.dose));
+        await prisma.bag.update({
+          where: { id: rest.bagId },
+          data: { remainingGrams: newRemaining },
+        });
+      }
       daysOffRoast = ambientDaysOffRoast(toFreezeState(bag));
     }
 
@@ -255,6 +308,7 @@ export async function brewsRoutes(server: FastifyInstance) {
         ...rest,
         parameters: parameters ? JSON.stringify(parameters) : null,
         daysOffRoast,
+        brewedFromFrozen: !!fromFrozen,
       },
       include: {
         bag: {

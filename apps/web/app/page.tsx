@@ -12,6 +12,7 @@ import {
 import { FrozenBagCard } from '../components/FrozenBagCard';
 import { Logo } from '../components/Logo';
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || (typeof window !== 'undefined' ? `http://${window.location.hostname}:3001` : 'http://localhost:3001');
@@ -57,6 +58,7 @@ async function fetchMethods() {
 }
 
 export default function HomePage() {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const [selectedMethodId, setSelectedMethodId] = useState<string | undefined>();
   const [showGrindModal, setShowGrindModal] = useState(false);
@@ -66,6 +68,8 @@ export default function HomePage() {
   const [freezeMode, setFreezeMode] = useState<'full' | 'portion'>('full');
   const [portionGrams, setPortionGrams] = useState<number>(100);
   const [thawModalBag, setThawModalBag] = useState<any>(null);
+  // Bag whose frozen portion the user wants to brew, pending a method choice.
+  const [frozenBrewBag, setFrozenBrewBag] = useState<any>(null);
   const [thawMode, setThawMode] = useState<'full' | 'portion'>('full');
   const [thawGrams, setThawGrams] = useState<number>(100);
 
@@ -281,6 +285,10 @@ export default function HomePage() {
                 <FrozenBagCard
                   key={bag.id}
                   bag={bag}
+                  onBrewFromFrozen={(bagId) => {
+                    const targetBag = frozenBags.find((b: any) => b.id === bagId);
+                    setFrozenBrewBag(targetBag);
+                  }}
                   onUnfreeze={(bagId) => {
                     const targetBag = frozenBags.find((b: any) => b.id === bagId);
                     setThawModalBag(targetBag);
@@ -377,6 +385,65 @@ export default function HomePage() {
                 {(freezeFullMutation.isPending || freezePartialMutation.isPending) ? 'Freezing...' : '❄ Freeze'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Brew-from-frozen: pick which recipe to use */}
+      {frozenBrewBag && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+            <h3 className="text-xl font-bold text-coffee-900 mb-1 text-center">
+              ❄ Brew from frozen
+            </h3>
+            <p className="text-sm text-coffee-500 text-center mb-1">
+              {frozenBrewBag.bean.name}
+            </p>
+            <p className="text-xs text-coffee-400 text-center mb-4">
+              {frozenBrewBag.frozenGrams}g frozen · the dose comes out of the
+              freezer, the rest stays frozen
+            </p>
+
+            {(() => {
+              // Only methods this bean actually has a recipe for can be brewed.
+              const recipes = frozenBrewBag.bean.recipes ?? [];
+              const brewable = (methods ?? []).filter((m: any) =>
+                recipes.some((r: any) => r.methodId === m.id)
+              );
+
+              if (brewable.length === 0) {
+                return (
+                  <p className="text-sm text-coffee-500 text-center mb-4">
+                    This bean has no recipes yet. Add one on the bean page first.
+                  </p>
+                );
+              }
+
+              return (
+                <div className="space-y-2 mb-4">
+                  {brewable.map((m: any) => (
+                    <button
+                      key={m.id}
+                      onClick={() =>
+                        router.push(
+                          `/brew?bagId=${frozenBrewBag.id}&methodId=${m.id}&fromFrozen=1`
+                        )
+                      }
+                      className="w-full py-3 rounded-xl font-semibold bg-cyan-600 text-white hover:bg-cyan-700 transition-colors"
+                    >
+                      {m.displayName}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
+
+            <button
+              onClick={() => setFrozenBrewBag(null)}
+              className="w-full py-3 rounded-xl font-semibold bg-coffee-100 text-coffee-700 hover:bg-coffee-200 transition-colors"
+            >
+              Cancel
+            </button>
           </div>
         </div>
       )}
