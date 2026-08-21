@@ -70,6 +70,7 @@ export default function NewBeanPage() {
   const [roastDate, setRoastDate] = useState(
     new Date().toISOString().split('T')[0]
   );
+  const [bagGrams, setBagGrams] = useState<string>('250');
 
   const { data: roasters } = useQuery({
     queryKey: ['roasters'],
@@ -143,6 +144,11 @@ export default function NewBeanPage() {
           body: JSON.stringify({
             roastDate: new Date(roastDate),
             isAvailable: true,
+            // Without this the first bag has no size, so remainingGrams stays
+            // null and the "Xg left" indicator never appears for the bean.
+            ...(bagGrams && parseInt(bagGrams) > 0
+              ? { bagSizeGrams: parseInt(bagGrams) }
+              : {}),
           }),
         });
       }
@@ -335,6 +341,22 @@ export default function NewBeanPage() {
             onChange={(e) => setRoastDate(e.target.value)}
             className="w-full px-4 py-2 border border-coffee-200 rounded-lg"
           />
+
+          <label className="block text-sm text-coffee-500 mt-4 mb-2">
+            Bag Size (grams)
+          </label>
+          <input
+            type="number"
+            value={bagGrams}
+            onChange={(e) => setBagGrams(e.target.value)}
+            placeholder="250"
+            min={1}
+            className="w-full px-4 py-2 border border-coffee-200 rounded-lg"
+          />
+          <p className="text-[10px] text-coffee-400 mt-1">
+            Enables gram tracking — shows how much is left and decrements with
+            each brew. Clear it to skip tracking for this bag.
+          </p>
         </div>
 
         {/* Brew Methods with Recipe Controls */}

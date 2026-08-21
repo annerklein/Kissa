@@ -274,6 +274,25 @@ describe('Beans API', () => {
       expect(body.beanId).toBe(bean.id);
       expect(body.bagSizeGrams).toBe(250);
       expect(body.isAvailable).toBe(true);
+      // A size must switch gram tracking on, otherwise the bean shows no
+      // weight anywhere in the UI.
+      expect(body.remainingGrams).toBe(250);
+    });
+
+    it('leaves gram tracking off when no size is given', async () => {
+      const bean = await createBean(app, roaster.id, 'Untracked Bag Bean');
+      const res = await app.inject({
+        method: 'POST',
+        url: `/api/beans/${bean.id}/bags`,
+        payload: {
+          roastDate: '2025-01-15T00:00:00.000Z',
+          isAvailable: true,
+        },
+      });
+      expect(res.statusCode).toBe(200);
+      const body = json(res);
+      expect(body.bagSizeGrams).toBeNull();
+      expect(body.remainingGrams).toBeNull();
     });
 
     it('adds multiple bags to the same bean', async () => {

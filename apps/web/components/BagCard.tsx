@@ -14,6 +14,8 @@ interface BagCardProps {
     totalFrozenDays?: number;
     isFrozenBag?: boolean;
     frozenGrams?: number | null;
+    bagSizeGrams?: number | null;
+    remainingGrams?: number | null;
     brewLogs: Array<{
       brewedAt: string;
       computedScore: number | null;
@@ -102,6 +104,18 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
             <p className="text-xs text-cyan-600 mt-1">
               ❄ {bag.frozenGrams}g frozen portion
             </p>
+          )}
+
+          {/* Weight: how much is left, out of how much the bag held */}
+          {bag.remainingGrams !== null && bag.remainingGrams !== undefined ? (
+            <p className="text-xs text-coffee-400 mt-1">
+              {isFinished ? `${bag.bagSizeGrams ?? bag.remainingGrams}g bag` : `${bag.remainingGrams}g left`}
+              {!isFinished && bag.bagSizeGrams ? ` of ${bag.bagSizeGrams}g` : ''}
+            </p>
+          ) : bag.bagSizeGrams ? (
+            <p className="text-xs text-coffee-400 mt-1">{bag.bagSizeGrams}g bag</p>
+          ) : (
+            <p className="text-xs text-coffee-300 mt-1">weight not tracked</p>
           )}
         </div>
 
