@@ -417,6 +417,38 @@ describe('deriveStatus', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Finished bags stay finished
+// ---------------------------------------------------------------------------
+describe('finished bags', () => {
+  it('refuses to freeze, thaw, or brew from a finished bag', () => {
+    const done = bag({ status: 'FINISHED', remainingGrams: 0, frozenGrams: 0 });
+    expect(err(freezeBag(done, { now: day(5) }))).toMatch(/finished/i);
+    expect(err(thawBag(done, { now: day(5) }))).toMatch(/finished/i);
+    expect(err(consumeFrozen(done, { grams: 18, now: day(5) }))).toMatch(/finished/i);
+  });
+
+  it('does not resurrect a legacy finished bag that still carries frozenGrams', () => {
+    // Before the two-pool model, a partial freeze was recorded as a bare
+    // frozenGrams marker with no frozenAt. Such a row can survive on a bag the
+    // user later marked finished; it must not derive back into FROZEN.
+    const legacy = bag({
+      status: 'FINISHED',
+      remainingGrams: null,
+      frozenGrams: 100,
+      frozenAt: null,
+    });
+    expect(deriveStatus(legacy)).toBe('FINISHED');
+    expect(err(thawBag(legacy, { now: day(5) }))).toMatch(/finished/i);
+  });
+
+  it('still finishes a bag when the last gram is consumed', () => {
+    const s = ok(freezeBag(bag({ remainingGrams: 18 }), { now: day(2) })).state;
+    const done = ok(consumeFrozen(s, { grams: 18, now: day(3) })).state;
+    expect(done.status).toBe('FINISHED');
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Realistic end-to-end scenarios
 // ---------------------------------------------------------------------------
 describe('realistic scenarios', () => {

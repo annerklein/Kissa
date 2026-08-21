@@ -133,9 +133,13 @@ export function deriveStatus(state: BagFreezeState): BagLifecycleStatus {
   const ambient = ambientGrams(state);
   const frozen = frozenGrams(state);
 
+  // Finishing a bag is a decision the user made. Nothing derived from the gram
+  // counts may undo it — otherwise a legacy row that still carries a stale
+  // frozenGrams would come back to life as a frozen bag.
+  if (state.status === 'FINISHED') return 'FINISHED';
+
   if (!tracksGrams(state)) {
     // No gram tracking: the freezer flag alone decides.
-    if (state.status === 'FINISHED') return 'FINISHED';
     return frozen > 0 || state.frozenAt ? 'FROZEN' : 'OPEN';
   }
 
@@ -267,6 +271,10 @@ export function thawBag(
   const requested = opts.grams ?? null;
   const elapsed = elapsedDays(state.roastDate, now);
 
+  if (state.status === 'FINISHED') {
+    return { ok: false, error: 'This bag is finished — reopen it before thawing.' };
+  }
+
   if (!state.frozenAt && frozenGrams(state) <= 0) {
     return { ok: false, error: 'This bag has nothing frozen to thaw.' };
   }
@@ -350,6 +358,10 @@ export function consumeFrozen(
 ): FreezeOutcome {
   const now = opts.now ?? new Date();
   const frozen = frozenGrams(state);
+
+  if (state.status === 'FINISHED') {
+    return { ok: false, error: 'This bag is finished — there is nothing left to brew.' };
+  }
 
   if (!tracksGrams(state)) {
     return {

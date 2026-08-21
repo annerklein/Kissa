@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { prisma } from '../db/client.js';
 import {
   getApp,
   closeApp,
@@ -540,6 +541,55 @@ describe('Bags API', () => {
       expect(inFreezer).toHaveLength(1);
       expect(inFreezer[0].frozenGrams).toBe(100);
       expect(inFreezer[0].hasRecipeForMethod).toBe(true);
+    });
+
+    it('reports the frozen age net of previously banked freeze days', async () => {
+      // A bag roasted 94 days ago, frozen 0 days ago, that had already banked
+      // 61 frozen days across earlier cycles, is 33 days off roast — not 94.
+      const b = await createBean(app, roaster.id, 'Banked Credit Bean');
+      const bg = await createBag(app, b.id, { bagSizeGrams: 250, isAvailable: true });
+      await prisma.bag.update({
+        where: { id: bg.id },
+        data: {
+          roastDate: new Date(Date.now() - 94 * 24 * 60 * 60 * 1000),
+          frozenAt: new Date(),
+          frozenGrams: 250,
+          remainingGrams: 0,
+          totalFrozenDays: 61,
+          frozenBankedDays: 61,
+          status: 'FROZEN',
+          isAvailable: false,
+        },
+      });
+
+      const body = json(await app.inject({ method: 'GET', url: `/api/bags/${bg.id}` }));
+      expect(body.pools.frozenDaysOffRoast).toBe(33);
+    });
+
+    it('keeps a finished bag finished even if it still carries frozenGrams', async () => {
+      const b = await createBean(app, roaster.id, 'Legacy Finished Bean');
+      const bg = await createBag(app, b.id, { bagSizeGrams: 250 });
+      await prisma.bag.update({
+        where: { id: bg.id },
+        data: {
+          status: 'FINISHED',
+          isAvailable: false,
+          remainingGrams: null,
+          frozenGrams: 100,
+          frozenAt: null,
+        },
+      });
+
+      const res = await thaw(bg.id);
+      expect(res.statusCode).toBe(409);
+      expect(json(res).message).toMatch(/finished/i);
+
+      // And it must not surface in the freezer list.
+      const v60m = await getV60Method(app);
+      const beans = json(
+        await app.inject({ method: 'GET', url: `/api/available-beans?methodId=${v60m.id}` })
+      );
+      expect(beans.frozenBags.filter((x: any) => x.id === bg.id)).toHaveLength(0);
     });
 
     it('a fully frozen bag appears only in the freezer', async () => {
