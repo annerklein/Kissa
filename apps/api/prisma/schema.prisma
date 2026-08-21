@@ -95,10 +95,17 @@ model Bag {
   isAvailable     Boolean   @default(true)
   tubePosition    String?   // LEFT, MIDDLE, or RIGHT - position on the tube for open bags
   notes           String?
-  frozenAt        DateTime? // When the bag (or portion) was frozen (null if not currently frozen)
-  totalFrozenDays Int       @default(0) // Accumulated frozen days from past freeze/thaw cycles
-  isFrozenBag     Boolean   @default(false) // True for bags created as frozen splits (excluded from purchase stats)
-  frozenGrams     Int?      // Grams currently frozen (null = full freeze or no freeze; >0 = partial freeze, bag stays OPEN)
+  // A bag holds coffee in two pools: the ambient pool (remainingGrams) ageing
+  // in the tube, and the frozen pool (frozenGrams) whose clock is paused.
+  // Each carries its own frozen-day credit against roastDate:
+  //   ambient age = elapsed(roast -> now)      - totalFrozenDays
+  //   frozen  age = elapsed(roast -> frozenAt) - frozenBankedDays
+  // See packages/shared/src/utils/freeze.ts for the lifecycle rules.
+  frozenAt         DateTime? // When the frozen pool was last (re)frozen
+  totalFrozenDays  Int       @default(0) // Frozen-day credit carried by the ambient pool
+  frozenBankedDays Float     @default(0) // Frozen-day credit carried by the frozen pool
+  isFrozenBag      Boolean   @default(false) // True for bags created as frozen splits (excluded from purchase stats)
+  frozenGrams      Int?      // Grams currently in the freezer
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 

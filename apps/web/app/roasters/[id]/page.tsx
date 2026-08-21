@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { formatRoastDate, formatRoastDateShort } from '@kissa/shared';
+import { formatBagAgeOf, formatRoastDateShort } from '@kissa/shared';
 import { Logo } from '../../../components/Logo';
 import { CountryFlag } from '../../../components/CountryFlag';
 
@@ -231,7 +231,7 @@ export default function RoasterDetailPage() {
                         <p className="text-xs text-coffee-400 mt-1">
                           {latestBag.status === 'FINISHED'
                             ? formatRoastDateShort(new Date(latestBag.roastDate))
-                            : formatRoastDate(new Date(latestBag.roastDate))
+                            : formatBagAgeOf(latestBag)
                           }
                         </p>
                       )}

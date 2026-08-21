@@ -3,6 +3,12 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { MethodPicker } from '../components/MethodPicker';
 import { AvailableBeanCard } from '../components/AvailableBeanCard';
+import {
+  freezeWholeBag,
+  freezePortion,
+  thawWholeBag,
+  thawPortion,
+} from '../lib/bag-lifecycle';
 import { FrozenBagCard } from '../components/FrozenBagCard';
 import { Logo } from '../components/Logo';
 import { useState } from 'react';
@@ -30,55 +36,10 @@ async function updateGrinderSetting(newSetting: number) {
   return res.json();
 }
 
-async function thawBagFull(bagId: string) {
-  const res = await fetch(`${API_URL}/api/bags/${bagId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status: 'OPEN' }),
-  });
-  if (!res.ok) throw new Error('Failed to thaw bag');
-  return res.json();
-}
 
-async function thawBagKeepPortion(bagId: string, keepFrozenGrams: number) {
-  const res = await fetch(`${API_URL}/api/bags/${bagId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status: 'OPEN', frozenGrams: keepFrozenGrams }),
-  });
-  if (!res.ok) throw new Error('Failed to thaw portion');
-  return res.json();
-}
 
-async function clearFrozenPortion(bagId: string) {
-  const res = await fetch(`${API_URL}/api/bags/${bagId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ frozenGrams: null }),
-  });
-  if (!res.ok) throw new Error('Failed to clear frozen portion');
-  return res.json();
-}
 
-async function freezeBagFull(bagId: string) {
-  const res = await fetch(`${API_URL}/api/bags/${bagId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status: 'FROZEN' }),
-  });
-  if (!res.ok) throw new Error('Failed to freeze bag');
-  return res.json();
-}
 
-async function freezeBagPartial(bagId: string, grams: number) {
-  const res = await fetch(`${API_URL}/api/bags/${bagId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ frozenGrams: grams }),
-  });
-  if (!res.ok) throw new Error('Failed to freeze portion');
-  return res.json();
-}
 
 async function fetchAvailableBeans(methodId?: string) {
   const url = methodId
@@ -106,7 +67,7 @@ export default function HomePage() {
   const [portionGrams, setPortionGrams] = useState<number>(100);
   const [thawModalBag, setThawModalBag] = useState<any>(null);
   const [thawMode, setThawMode] = useState<'full' | 'portion'>('full');
-  const [thawKeepGrams, setThawKeepGrams] = useState<number>(100);
+  const [thawGrams, setThawGrams] = useState<number>(100);
 
   const { data: methods, isLoading: methodsLoading } = useQuery({
     queryKey: ['methods'],
@@ -135,16 +96,16 @@ export default function HomePage() {
   });
 
   const thawFullMutation = useMutation({
-    mutationFn: thawBagFull,
+    mutationFn: thawWholeBag,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['available-beans'] });
       setThawModalBag(null);
     },
   });
 
-  const thawKeepPortionMutation = useMutation({
-    mutationFn: ({ bagId, keepGrams }: { bagId: string; keepGrams: number }) =>
-      thawBagKeepPortion(bagId, keepGrams),
+  const thawPortionMutation = useMutation({
+    mutationFn: ({ bagId, grams }: { bagId: string; grams: number }) =>
+      thawPortion(bagId, grams),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['available-beans'] });
       setThawModalBag(null);
@@ -152,14 +113,14 @@ export default function HomePage() {
   });
 
   const clearPortionMutation = useMutation({
-    mutationFn: clearFrozenPortion,
+    mutationFn: thawWholeBag,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['available-beans'] });
     },
   });
 
   const freezeFullMutation = useMutation({
-    mutationFn: freezeBagFull,
+    mutationFn: freezeWholeBag,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['available-beans'] });
       setFreezeModalBag(null);
@@ -168,7 +129,7 @@ export default function HomePage() {
 
   const freezePartialMutation = useMutation({
     mutationFn: ({ bagId, grams }: { bagId: string; grams: number }) =>
-      freezeBagPartial(bagId, grams),
+      freezePortion(bagId, grams),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['available-beans'] });
       setFreezeModalBag(null);
@@ -324,9 +285,9 @@ export default function HomePage() {
                     const targetBag = frozenBags.find((b: any) => b.id === bagId);
                     setThawModalBag(targetBag);
                     setThawMode('full');
-                    setThawKeepGrams(targetBag?.bagSizeGrams ? Math.round(targetBag.bagSizeGrams / 2) : 100);
+                    setThawGrams(targetBag?.frozenGrams ? Math.min(targetBag.frozenGrams, 100) : 100);
                   }}
-                  isUnfreezing={thawFullMutation.isPending || thawKeepPortionMutation.isPending}
+                  isUnfreezing={thawFullMutation.isPending || thawPortionMutation.isPending}
                 />
               ))}
             </div>
@@ -464,16 +425,18 @@ export default function HomePage() {
               <div className="space-y-3 mb-4">
                 <div className="p-3 bg-amber-50 rounded-lg border border-amber-100">
                   <p className="text-sm text-amber-700">
-                    Thaw part of the bag. The rest stays frozen in storage.
+                    Thaw this much back into your rotation. The rest stays
+                    frozen, with its clock still paused.
                   </p>
                 </div>
                 <div>
-                  <label className="block text-sm text-coffee-500 mb-1">Keep frozen (grams)</label>
+                  <label className="block text-sm text-coffee-500 mb-1">Thaw (grams)</label>
                   <input
                     type="number"
-                    value={thawKeepGrams}
-                    onChange={(e) => setThawKeepGrams(Math.max(1, parseInt(e.target.value) || 1))}
+                    value={thawGrams}
+                    onChange={(e) => setThawGrams(Math.max(1, parseInt(e.target.value) || 1))}
                     min={1}
+                    max={thawModalBag.frozenGrams ?? undefined}
                     className="w-full px-4 py-2 border border-coffee-200 rounded-lg text-center text-lg font-bold focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
                 </div>
@@ -492,13 +455,13 @@ export default function HomePage() {
                   if (thawMode === 'full') {
                     thawFullMutation.mutate(thawModalBag.id);
                   } else {
-                    thawKeepPortionMutation.mutate({ bagId: thawModalBag.id, keepGrams: thawKeepGrams });
+                    thawPortionMutation.mutate({ bagId: thawModalBag.id, grams: thawGrams });
                   }
                 }}
-                disabled={thawFullMutation.isPending || thawKeepPortionMutation.isPending}
+                disabled={thawFullMutation.isPending || thawPortionMutation.isPending}
                 className="flex-1 py-3 rounded-xl font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-colors disabled:opacity-50"
               >
-                {(thawFullMutation.isPending || thawKeepPortionMutation.isPending) ? 'Thawing...' : '🔥 Thaw'}
+                {(thawFullMutation.isPending || thawPortionMutation.isPending) ? 'Thawing...' : '🔥 Thaw'}
               </button>
             </div>
           </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { formatRoastDate, computeEffectiveDaysOffRoast, computeTotalFrozenDays } from '@kissa/shared';
+import { formatBagAgeOf } from '@kissa/shared';
 import { CountryFlag } from './CountryFlag';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || (typeof window !== 'undefined' ? `http://${window.location.hostname}:3001` : 'http://localhost:3001');
@@ -54,7 +54,6 @@ export function AvailableBeanCard({ bag, methodId, onTubePositionChange, onFreez
 
   // Compute effective days off roast accounting for freeze time
   const totalFrozenDays = bag.totalFrozenDays || 0;
-  const allFrozenDays = computeTotalFrozenDays(totalFrozenDays, bag.frozenAt);
 
   return (
     <div className="card group hover:shadow-md transition-all duration-300">
@@ -88,7 +87,7 @@ export function AvailableBeanCard({ bag, methodId, onTubePositionChange, onFreez
                 </span>
               )}
               <span className="badge bg-coffee-100 text-coffee-600">
-                {formatRoastDate(new Date(roastDate), allFrozenDays > 0 ? allFrozenDays : undefined)}
+                {formatBagAgeOf(bag)}
               </span>
               {bag.remainingGrams !== null && bag.remainingGrams !== undefined && (
                 <span className="badge bg-amber-50 text-amber-700">

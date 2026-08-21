@@ -274,187 +274,241 @@ describe('Bags API', () => {
     });
   });
 
-  describe('Partial freeze (freeze portion)', () => {
-    it('freezes a portion of a bag while keeping it OPEN and available (no frozenAt)', async () => {
+  describe('Freeze / thaw lifecycle', () => {
+    /** A bag that tracks grams, so portions are possible. */
+    async function trackedBag(grams = 250) {
+      return createBag(app, bean.id, { bagSizeGrams: grams, isAvailable: true });
+    }
+
+    const freeze = (id: string, grams?: number) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/bags/${id}/freeze`,
+        payload: grams === undefined ? {} : { grams },
+      });
+
+    const thaw = (id: string, grams?: number) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/bags/${id}/thaw`,
+        payload: grams === undefined ? {} : { grams },
+      });
+
+    it('freezing a portion keeps the bag in rotation and splits the grams', async () => {
+      const bag = await trackedBag(250);
+      const res = await freeze(bag.id, 150);
+      expect(res.statusCode).toBe(200);
+
+      const body = json(res);
+      expect(body.status).toBe('OPEN');
+      expect(body.isAvailable).toBe(true);
+      expect(body.remainingGrams).toBe(100);
+      expect(body.frozenGrams).toBe(150);
+      expect(body.gramsMoved).toBe(150);
+      // The frozen portion's clock is paused from the moment it went in.
+      expect(body.frozenAt).toBeTruthy();
+      expect(body.pools.hasFrozenPortion).toBe(true);
+      expect(body.pools.isFullyFrozen).toBe(false);
+    });
+
+    it('freezing everything takes the bag out of rotation', async () => {
+      const bag = await trackedBag(250);
+      const body = json(await freeze(bag.id));
+
+      expect(body.status).toBe('FROZEN');
+      expect(body.isAvailable).toBe(false);
+      expect(body.remainingGrams).toBe(0);
+      expect(body.frozenGrams).toBe(250);
+      expect(body.pools.isFullyFrozen).toBe(true);
+    });
+
+    it('thawing everything returns exactly what was frozen, not the bag size', async () => {
+      // This is the reset-to-full bug: a bag frozen with 100g of 250g left
+      // used to come back with 250g.
+      const bag = await createBag(app, bean.id, {
+        bagSizeGrams: 250,
+        remainingGrams: 100,
+        isAvailable: true,
+      });
+
+      await freeze(bag.id);
+      const body = json(await thaw(bag.id));
+
+      expect(body.status).toBe('OPEN');
+      expect(body.remainingGrams).toBe(100);
+      expect(body.frozenGrams).toBe(0);
+      expect(body.frozenAt).toBeNull();
+    });
+
+    it('thawing a portion leaves the rest frozen with its clock still paused', async () => {
+      const bag = await trackedBag(250);
+      await freeze(bag.id, 200);
+
+      const body = json(await thaw(bag.id, 60));
+      expect(body.status).toBe('OPEN');
+      expect(body.remainingGrams).toBe(110); // 50 in the tube + 60 thawed
+      expect(body.frozenGrams).toBe(140);
+      expect(body.frozenAt).toBeTruthy();
+      expect(body.pools.hasFrozenPortion).toBe(true);
+    });
+
+    it('thawing the last frozen gram clears the freezer bookkeeping', async () => {
+      const bag = await trackedBag(250);
+      await freeze(bag.id, 100);
+      await thaw(bag.id, 40);
+      const body = json(await thaw(bag.id, 60));
+
+      expect(body.frozenGrams).toBe(0);
+      expect(body.frozenAt).toBeNull();
+      expect(body.frozenBankedDays).toBe(0);
+      expect(body.status).toBe('OPEN');
+      expect(body.remainingGrams).toBe(250);
+    });
+
+    it('refreezing preserves previously banked frozen days', async () => {
+      const bag = await trackedBag(250);
+
+      await freeze(bag.id);
+      const afterThaw = json(await thaw(bag.id));
+      const banked = afterThaw.totalFrozenDays;
+      expect(banked).toBeGreaterThanOrEqual(0);
+
+      const afterRefreeze = json(await freeze(bag.id));
+      expect(afterRefreeze.status).toBe('FROZEN');
+      expect(afterRefreeze.frozenAt).toBeTruthy();
+      // The ambient credit earned by the first cycle is not thrown away.
+      expect(afterRefreeze.totalFrozenDays).toBe(banked);
+      // And the coffee going back in carries at least that much credit.
+      expect(afterRefreeze.frozenBankedDays).toBeGreaterThanOrEqual(banked);
+    });
+
+    it('topping up the freezer merges rather than replacing', async () => {
+      const bag = await trackedBag(250);
+      await freeze(bag.id, 50);
+      const body = json(await freeze(bag.id, 50));
+
+      expect(body.frozenGrams).toBe(100);
+      expect(body.remainingGrams).toBe(150);
+      expect(body.status).toBe('OPEN');
+    });
+
+    it('stays the same bag row through many cycles', async () => {
+      const bag = await trackedBag(250);
+      const originalId = bag.id;
+
+      await freeze(bag.id, 100);
+      await thaw(bag.id, 100);
+      await freeze(bag.id);
+      await thaw(bag.id);
+      const body = json(await freeze(bag.id, 75));
+
+      expect(body.id).toBe(originalId);
+      expect(body.frozenGrams).toBe(75);
+      expect(body.remainingGrams).toBe(175);
+      expect(body.status).toBe('OPEN');
+
+      const all = json(await app.inject({ method: 'GET', url: '/api/bags' }));
+      expect(all.filter((b: any) => b.id === originalId)).toHaveLength(1);
+    });
+
+    it('rejects a portion bigger than the pool holds', async () => {
+      const bag = await createBag(app, bean.id, {
+        bagSizeGrams: 250,
+        remainingGrams: 100,
+        isAvailable: true,
+      });
+
+      const tooMuch = await freeze(bag.id, 150);
+      expect(tooMuch.statusCode).toBe(409);
+      expect(json(tooMuch).message).toMatch(/only 100g is in the tube/i);
+
+      await freeze(bag.id, 100);
+      const tooMuchThaw = await thaw(bag.id, 500);
+      expect(tooMuchThaw.statusCode).toBe(409);
+      expect(json(tooMuchThaw).message).toMatch(/only 100g is frozen/i);
+    });
+
+    it('rejects thawing a bag with nothing frozen', async () => {
+      const bag = await trackedBag(250);
+      const res = await thaw(bag.id);
+      expect(res.statusCode).toBe(409);
+      expect(json(res).message).toMatch(/nothing frozen/i);
+    });
+
+    it('rejects a non-numeric grams value', async () => {
+      const bag = await trackedBag(250);
+      const res = await app.inject({
+        method: 'POST',
+        url: `/api/bags/${bag.id}/freeze`,
+        payload: { grams: 'lots' },
+      });
+      expect(res.statusCode).toBe(400);
+    });
+
+    it('returns 404 for an unknown bag', async () => {
+      const res = await freeze('00000000-0000-0000-0000-000000000000');
+      expect(res.statusCode).toBe(404);
+    });
+
+    it('supports whole-bag freeze and thaw for bags without gram tracking', async () => {
+      const bag = await createBag(app, bean.id); // no bagSizeGrams
+      const frozen = json(await freeze(bag.id));
+      expect(frozen.status).toBe('FROZEN');
+      expect(frozen.frozenAt).toBeTruthy();
+      expect(frozen.pools.tracksGrams).toBe(false);
+
+      const thawed = json(await thaw(bag.id));
+      expect(thawed.status).toBe('OPEN');
+      expect(thawed.frozenAt).toBeNull();
+    });
+
+    it('explains that untracked bags cannot freeze a portion', async () => {
       const bag = await createBag(app, bean.id);
+      const res = await freeze(bag.id, 100);
+      expect(res.statusCode).toBe(409);
+      expect(json(res).message).toMatch(/does not track grams/i);
+    });
+
+    it('PATCH still handles a whole-bag freeze and thaw', async () => {
+      const bag = await trackedBag(250);
+
+      const frozen = json(
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/bags/${bag.id}`,
+          payload: { status: 'FROZEN' },
+        })
+      );
+      expect(frozen.status).toBe('FROZEN');
+      expect(frozen.frozenGrams).toBe(250);
+      expect(frozen.remainingGrams).toBe(0);
+      expect(frozen.isAvailable).toBe(false);
+
+      const thawed = json(
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/bags/${bag.id}`,
+          payload: { status: 'OPEN' },
+        })
+      );
+      expect(thawed.status).toBe('OPEN');
+      expect(thawed.remainingGrams).toBe(250);
+      expect(thawed.frozenGrams).toBe(0);
+      expect(thawed.frozenAt).toBeNull();
+    });
+
+    it('PATCH refuses to set frozenGrams directly', async () => {
+      const bag = await trackedBag(250);
       const res = await app.inject({
         method: 'PATCH',
         url: `/api/bags/${bag.id}`,
         payload: { frozenGrams: 125 },
       });
-      expect(res.statusCode).toBe(200);
-      const body = json(res);
-      expect(body.status).toBe('OPEN');
-      expect(body.isAvailable).toBe(true);
-      expect(body.frozenGrams).toBe(125);
-      // Partial freeze does NOT set frozenAt — aging clock keeps ticking
-      expect(body.frozenAt).toBeNull();
+      expect(res.statusCode).toBe(400);
+      expect(json(res).message).toMatch(/freeze/i);
     });
 
-    it('clears frozen portion by setting frozenGrams to null (no time calculation)', async () => {
-      const bag = await createBag(app, bean.id);
-      await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { frozenGrams: 100 },
-      });
-
-      const res = await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { frozenGrams: null },
-      });
-      expect(res.statusCode).toBe(200);
-      const body = json(res);
-      expect(body.frozenGrams).toBeNull();
-      expect(body.status).toBe('OPEN');
-      // No time calculation for partial freeze/clear
-      expect(body.totalFrozenDays).toBe(0);
-    });
-
-    it('full freeze clears any frozenGrams and sets frozenAt', async () => {
-      const bag = await createBag(app, bean.id);
-      await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { frozenGrams: 50 },
-      });
-
-      const res = await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { status: 'FROZEN' },
-      });
-      expect(res.statusCode).toBe(200);
-      const body = json(res);
-      expect(body.status).toBe('FROZEN');
-      expect(body.frozenGrams).toBeNull();
-      expect(body.frozenAt).toBeTruthy();
-      expect(body.isAvailable).toBe(false);
-    });
-
-    it('thawing a full freeze clears frozenGrams and frozenAt', async () => {
-      const bag = await createBag(app, bean.id);
-      await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { status: 'FROZEN' },
-      });
-
-      const res = await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { status: 'OPEN' },
-      });
-      expect(res.statusCode).toBe(200);
-      const body = json(res);
-      expect(body.status).toBe('OPEN');
-      expect(body.frozenGrams).toBeNull();
-      expect(body.frozenAt).toBeNull();
-      expect(body.isAvailable).toBe(true);
-    });
-
-    it('thaw portion from FROZEN: sets frozenGrams for remainder, clears frozenAt', async () => {
-      const bag = await createBag(app, bean.id);
-      await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { status: 'FROZEN' },
-      });
-
-      // Thaw portion: keep 150g frozen
-      const res = await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { status: 'OPEN', frozenGrams: 150 },
-      });
-      expect(res.statusCode).toBe(200);
-      const body = json(res);
-      expect(body.status).toBe('OPEN');
-      expect(body.frozenGrams).toBe(150);
-      expect(body.frozenAt).toBeNull();
-      expect(body.isAvailable).toBe(true);
-      expect(body.totalFrozenDays).toBeGreaterThanOrEqual(0);
-    });
-
-    it('bag remains a single entity through multiple freeze/thaw cycles', async () => {
-      const bag = await createBag(app, bean.id);
-      const originalId = bag.id;
-
-      // Partial freeze (just a marker, no clock effect)
-      await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { frozenGrams: 100 },
-      });
-
-      // Clear portion
-      await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { frozenGrams: null },
-      });
-
-      // Full freeze
-      await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { status: 'FROZEN' },
-      });
-
-      // Thaw full
-      await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { status: 'OPEN' },
-      });
-
-      // Partial freeze again
-      const res = await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { frozenGrams: 75 },
-      });
-
-      const body = json(res);
-      expect(body.id).toBe(originalId);
-      expect(body.frozenGrams).toBe(75);
-      expect(body.status).toBe('OPEN');
-    });
-
-    it('freeze-thaw-refreeze counts frozen days correctly', async () => {
-      const bag = await createBag(app, bean.id);
-
-      // Full freeze
-      await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { status: 'FROZEN' },
-      });
-
-      // Thaw (frozen for 0 days since same-day)
-      const thawRes = json(await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { status: 'OPEN' },
-      }));
-      expect(thawRes.status).toBe('OPEN');
-      expect(thawRes.frozenAt).toBeNull();
-      expect(thawRes.totalFrozenDays).toBeGreaterThanOrEqual(0);
-
-      // Immediately refreeze
-      const refreezeRes = json(await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { status: 'FROZEN' },
-      }));
-      expect(refreezeRes.status).toBe('FROZEN');
-      expect(refreezeRes.frozenAt).toBeTruthy();
-      // totalFrozenDays should be preserved from the thaw calculation
-      expect(refreezeRes.totalFrozenDays).toBe(thawRes.totalFrozenDays);
-    });
-
-    it('partial freeze does not duplicate bags in available-beans', async () => {
+    it('a partially frozen bag appears in both the rotation and the freezer', async () => {
       const testBean = await createBean(app, roaster.id, 'Partial Freeze Bean');
       const v60 = await getV60Method(app);
       await app.inject({
@@ -463,13 +517,11 @@ describe('Bags API', () => {
         payload: { grinderTarget: 30 },
       });
 
-      const bag = await createBag(app, testBean.id, { isAvailable: true });
-
-      await app.inject({
-        method: 'PATCH',
-        url: `/api/bags/${bag.id}`,
-        payload: { frozenGrams: 100 },
+      const bag = await createBag(app, testBean.id, {
+        bagSizeGrams: 250,
+        isAvailable: true,
       });
+      await freeze(bag.id, 100);
 
       const res = json(
         await app.inject({
@@ -478,12 +530,42 @@ describe('Bags API', () => {
         })
       );
 
-      const foundInBags = res.bags.filter((b: any) => b.id === bag.id);
-      expect(foundInBags.length).toBe(1);
-      expect(foundInBags[0].frozenGrams).toBe(100);
+      // Once in the rotation, for the 150g still in the tube...
+      const inRotation = res.bags.filter((b: any) => b.id === bag.id);
+      expect(inRotation).toHaveLength(1);
+      expect(inRotation[0].remainingGrams).toBe(150);
 
-      const foundInFrozen = res.frozenBags.filter((b: any) => b.id === bag.id);
-      expect(foundInFrozen.length).toBe(0);
+      // ...and once in the freezer, for the 100g that can be brewed from frozen.
+      const inFreezer = res.frozenBags.filter((b: any) => b.id === bag.id);
+      expect(inFreezer).toHaveLength(1);
+      expect(inFreezer[0].frozenGrams).toBe(100);
+      expect(inFreezer[0].hasRecipeForMethod).toBe(true);
+    });
+
+    it('a fully frozen bag appears only in the freezer', async () => {
+      const testBean = await createBean(app, roaster.id, 'Fully Frozen Bean');
+      const v60 = await getV60Method(app);
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/beans/${testBean.id}/recipes/${v60.id}`,
+        payload: { grinderTarget: 30 },
+      });
+
+      const bag = await createBag(app, testBean.id, {
+        bagSizeGrams: 250,
+        isAvailable: true,
+      });
+      await freeze(bag.id);
+
+      const res = json(
+        await app.inject({
+          method: 'GET',
+          url: `/api/available-beans?methodId=${v60.id}`,
+        })
+      );
+
+      expect(res.bags.filter((b: any) => b.id === bag.id)).toHaveLength(0);
+      expect(res.frozenBags.filter((b: any) => b.id === bag.id)).toHaveLength(1);
     });
   });
 

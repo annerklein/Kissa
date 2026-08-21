@@ -1,6 +1,12 @@
 'use client';
 
-import { formatRoastDate, formatRoastDateShort, computeEffectiveDaysOffRoast, computeTotalFrozenDays } from '@kissa/shared';
+import {
+  formatRoastDateShort,
+  formatBagAgeOf,
+  toBagFreezeState,
+  describeBagPools,
+  currentFreezeDays,
+} from '@kissa/shared';
 import { TubePositionIndicator } from './TubePositionIndicator';
 
 interface BagCardProps {
@@ -48,12 +54,11 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
   const isFrozen = bag.status === 'FROZEN';
   const isFinished = bag.status === 'FINISHED';
   const totalFrozenDays = bag.totalFrozenDays || 0;
-  const allFrozenDays = computeTotalFrozenDays(totalFrozenDays, bag.frozenAt);
-  const effectiveDaysOffRoast = computeEffectiveDaysOffRoast(
-    new Date(bag.roastDate),
-    totalFrozenDays,
-    bag.frozenAt,
-  );
+  const freezeState = toBagFreezeState(bag);
+  const pools = describeBagPools(freezeState);
+  const freezeDays = currentFreezeDays(freezeState);
+  // Total time this coffee has spent paused, including the freeze it is in now.
+  const allFrozenDays = totalFrozenDays + freezeDays;
 
   return (
     <button
@@ -68,8 +73,7 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
             <span className="font-medium">
               {isFinished
                 ? formatRoastDateShort(new Date(bag.roastDate))
-                : formatRoastDate(new Date(bag.roastDate), allFrozenDays > 0 ? allFrozenDays : undefined)
-              }
+                : formatBagAgeOf(bag)}
             </span>
             <span
               className={`px-2 py-0.5 rounded-full text-xs ${
@@ -88,21 +92,24 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
           {/* Show freeze info */}
           {isFrozen && bag.frozenAt && (
             <p className="text-xs text-cyan-600 mt-1">
-              Frozen for {computeTotalFrozenDays(0, bag.frozenAt)} day{computeTotalFrozenDays(0, bag.frozenAt) !== 1 ? 's' : ''} · since {new Date(bag.frozenAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+              Frozen for {freezeDays} day{freezeDays !== 1 ? 's' : ''} · since {new Date(bag.frozenAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
             </p>
           )}
 
-          {/* Show effective days off roast for OPEN bags with freeze history */}
-          {!isFrozen && !isFinished && allFrozenDays > 0 && (
+          {/* Explain the age shown above when freeze time has been credited */}
+          {!isFrozen && !isFinished && totalFrozenDays > 0 && (
             <p className="text-xs text-coffee-400 mt-1">
-              {effectiveDaysOffRoast} effective days off roast (frozen {allFrozenDays}d)
+              {totalFrozenDays} day{totalFrozenDays !== 1 ? 's' : ''} of freezer time credited
             </p>
           )}
 
-          {/* Show frozen portion indicator */}
-          {!isFrozen && bag.frozenGrams && bag.frozenGrams > 0 && (
+          {/* Frozen portion alongside coffee still in the tube */}
+          {!isFrozen && pools.hasFrozenPortion && bag.frozenGrams && bag.frozenGrams > 0 && (
             <p className="text-xs text-cyan-600 mt-1">
-              ❄ {bag.frozenGrams}g frozen portion
+              ❄ {bag.frozenGrams}g frozen
+              {pools.frozenDaysOffRoast !== null
+                ? ` · ${pools.frozenDaysOffRoast}d off roast, paused`
+                : ''}
             </p>
           )}
 

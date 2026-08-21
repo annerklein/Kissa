@@ -1,8 +1,9 @@
 import { FastifyInstance } from 'fastify';
 import { prisma } from '../db/client.js';
-import { BrewLogCreateSchema, BrewLogRatingSchema, computeSmartScore, computeEffectiveDaysOffRoast } from '@kissa/shared';
+import { BrewLogCreateSchema, BrewLogRatingSchema, computeSmartScore, ambientDaysOffRoast } from '@kissa/shared';
 import type { SuggestionAdjustment } from '@kissa/shared';
 import { generateSuggestion } from '../recommendation/engine.js';
+import { toFreezeState } from './bags.js';
 
 /** Keep a computed recipe value inside the range the schemas accept. */
 function clamp(value: number, min: number, max: number): number {
@@ -232,14 +233,12 @@ export async function brewsRoutes(server: FastifyInstance) {
       });
     }
 
-    // Compute effective days off roast at brew time
+    // Effective days off roast for the coffee actually brewed. Recorded now
+    // because it can only be computed correctly at brew time — see the backfill
+    // note in app.ts.
     let daysOffRoast: number | null = null;
     if (bag?.roastDate) {
-      daysOffRoast = computeEffectiveDaysOffRoast(
-        new Date(bag.roastDate),
-        bag.totalFrozenDays || 0,
-        bag.status === 'FROZEN' ? bag.frozenAt : null,
-      );
+      daysOffRoast = ambientDaysOffRoast(toFreezeState(bag));
     }
 
     // A one-shot adjustment is spent as soon as the brew it was meant for is
