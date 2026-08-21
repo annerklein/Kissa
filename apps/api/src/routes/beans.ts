@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify';
 import { prisma } from '../db/client.js';
-import { BeanCreateSchema, BagCreateSchema } from '@kissa/shared';
+import { BeanCreateSchema, BeanUpdateSchema, BagCreateSchema } from '@kissa/shared';
 
 export async function beansRoutes(server: FastifyInstance) {
   // GET /api/beans
@@ -100,7 +100,7 @@ export async function beansRoutes(server: FastifyInstance) {
   // PATCH /api/beans/:id
   server.patch('/beans/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const body = BeanCreateSchema.partial().safeParse(request.body);
+    const body = BeanUpdateSchema.safeParse(request.body);
 
     if (!body.success) {
       return reply.status(400).send({

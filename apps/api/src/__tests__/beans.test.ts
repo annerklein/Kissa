@@ -158,6 +158,83 @@ describe('Beans API', () => {
       });
       expect(res.statusCode).toBe(404);
     });
+
+    // The edit form on the bean detail page always submits every field, and
+    // sends null for the ones left blank. Renaming a bean that has any empty
+    // optional field must not be rejected.
+    it('accepts the full edit-form payload with nulls for blank fields', async () => {
+      const bean = await createBean(app, roaster.id, 'Rename Me', {
+        originCountry: 'Ethiopia',
+        varietal: 'Heirloom',
+      });
+
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/api/beans/${bean.id}`,
+        payload: {
+          name: 'Renamed Successfully',
+          originCountry: null,
+          originRegion: null,
+          process: null,
+          varietal: null,
+          roastLevel: 'MEDIUM',
+          tastingNotesExpected: null,
+        },
+      });
+
+      expect(res.statusCode).toBe(200);
+      const body = json(res);
+      expect(body.name).toBe('Renamed Successfully');
+    });
+
+    it('clears optional fields when null is sent', async () => {
+      const bean = await createBean(app, roaster.id, 'Clearable Bean', {
+        originCountry: 'Kenya',
+        originRegion: 'Nyeri',
+        process: 'washed',
+        varietal: 'SL28',
+        tastingNotesExpected: ['blackcurrant'],
+      });
+
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/api/beans/${bean.id}`,
+        payload: {
+          originCountry: null,
+          originRegion: null,
+          process: null,
+          varietal: null,
+          tastingNotesExpected: null,
+        },
+      });
+
+      expect(res.statusCode).toBe(200);
+      const body = json(res);
+      expect(body.originCountry).toBeNull();
+      expect(body.originRegion).toBeNull();
+      expect(body.process).toBeNull();
+      expect(body.varietal).toBeNull();
+      expect(body.tastingNotesExpected).toBeNull();
+    });
+
+    it('leaves omitted fields untouched', async () => {
+      const bean = await createBean(app, roaster.id, 'Partial Update Bean', {
+        originCountry: 'Colombia',
+        varietal: 'Caturra',
+      });
+
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/api/beans/${bean.id}`,
+        payload: { name: 'Only Name Changed' },
+      });
+
+      expect(res.statusCode).toBe(200);
+      const body = json(res);
+      expect(body.name).toBe('Only Name Changed');
+      expect(body.originCountry).toBe('Colombia');
+      expect(body.varietal).toBe('Caturra');
+    });
   });
 
   describe('DELETE /api/beans/:id', () => {

@@ -106,6 +106,33 @@ export const BeanCreateSchema = z.object({
 
 export type BeanCreate = z.infer<typeof BeanCreateSchema>;
 
+/**
+ * Bean update payload.
+ *
+ * Deliberately NOT `BeanCreateSchema.partial()`. The edit form on the bean
+ * detail page submits every field on every save and sends `null` for the ones
+ * the user left blank, so a plain `.partial()` (whose optional string fields
+ * only accept `string | undefined`) rejected the whole request with a 400 and
+ * the rename silently failed.
+ *
+ * Semantics here:
+ *   - key absent  -> leave the column untouched
+ *   - key null    -> clear the column
+ *   - key present -> set the column
+ */
+export const BeanUpdateSchema = z.object({
+  roasterId: z.string().uuid().optional(),
+  name: z.string().min(1).max(100).optional(),
+  originCountry: z.string().nullish(),
+  originRegion: z.string().nullish(),
+  varietal: z.string().nullish(),
+  process: z.string().nullish(),
+  roastLevel: RoastLevelSchema.optional(),
+  tastingNotesExpected: z.array(z.string()).nullish(),
+});
+
+export type BeanUpdate = z.infer<typeof BeanUpdateSchema>;
+
 export const BeanWithRoasterSchema = BeanSchema.extend({
   roaster: RoasterSchema,
 });

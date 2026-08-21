@@ -166,7 +166,12 @@ async function updateBean(id: string, data: any) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error('Failed to update bean');
+  if (!res.ok) {
+    // Surface the server's reason instead of a generic string — a silent
+    // failure here is what made the "rename doesn't save" bug so hard to spot.
+    const detail = await res.json().catch(() => null);
+    throw new Error(detail?.message || `Failed to update bean (${res.status})`);
+  }
   return res.json();
 }
 
@@ -960,6 +965,15 @@ export default function BeanProfilePage() {
                 {updateBeanMutation.isPending ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
+
+            {updateBeanMutation.isError && (
+              <p className="mt-3 text-sm text-red-600" role="alert">
+                Couldn&apos;t save changes:{' '}
+                {updateBeanMutation.error instanceof Error
+                  ? updateBeanMutation.error.message
+                  : 'unknown error'}
+              </p>
+            )}
           </div>
         </div>
       )}
