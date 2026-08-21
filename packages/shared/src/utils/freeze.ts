@@ -363,13 +363,17 @@ export function consumeFrozen(
     return { ok: false, error: 'This bag is finished — there is nothing left to brew.' };
   }
 
+  // A bag with no gram tracking can still be brewed straight from frozen —
+  // there is simply nothing to decrement. Refusing outright forced the user to
+  // thaw the whole bag, restarting the clock on coffee they were not drinking,
+  // which is the exact thing brewing from frozen exists to avoid.
   if (!tracksGrams(state)) {
-    return {
-      ok: false,
-      error:
-        'This bag does not track grams, so brewing a measured dose from frozen is not possible. Thaw the bag instead.',
-    };
+    if (!state.frozenAt) {
+      return { ok: false, error: 'This bag has nothing frozen to brew.' };
+    }
+    return { ok: true, grams: null, state: { ...state } };
   }
+
   if (frozen <= 0) {
     return { ok: false, error: 'This bag has nothing frozen to brew.' };
   }

@@ -400,8 +400,9 @@ export default function HomePage() {
               {frozenBrewBag.bean.name}
             </p>
             <p className="text-xs text-coffee-400 text-center mb-4">
-              {frozenBrewBag.frozenGrams}g frozen · the dose comes out of the
-              freezer, the rest stays frozen
+              {frozenBrewBag.frozenGrams
+                ? `${frozenBrewBag.frozenGrams}g frozen · the dose comes out of the freezer, the rest stays frozen`
+                : 'The rest of the bag stays frozen, with its clock still paused'}
             </p>
 
             {(() => {

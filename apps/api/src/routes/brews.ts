@@ -238,14 +238,18 @@ export async function brewsRoutes(server: FastifyInstance) {
     // of the frozen pool paused at the same instant.
     let frozenOutcome: FreezeOutcome | null = null;
     if (fromFrozen) {
+      const state = toFreezeState(bag);
       const dose = parameters?.dose;
-      if (!dose) {
+      // A dose is only needed when there are grams to take it out of. A bag
+      // without gram tracking can still be brewed from frozen; there is simply
+      // nothing to decrement.
+      if (!dose && describeBagPools(state).tracksGrams) {
         return reply.status(400).send({
           error: 'ValidationError',
           message: 'A dose is required when brewing from frozen, so it can be taken out of the freezer.',
         });
       }
-      frozenOutcome = consumeFrozen(toFreezeState(bag), { grams: dose });
+      frozenOutcome = consumeFrozen(state, { grams: dose ?? 0 });
       if (!frozenOutcome.ok) {
         return reply.status(409).send({ error: 'InvalidTransition', message: frozenOutcome.error });
       }

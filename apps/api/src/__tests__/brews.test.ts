@@ -863,7 +863,7 @@ describe('Brews API', () => {
       expect(brews).toHaveLength(0);
     });
 
-    it('requires a dose so it knows how much to take out', async () => {
+    it('requires a dose when the bag tracks grams, so it knows how much to take out', async () => {
       const { bag: bg } = await frozenBag({ size: 250, freeze: 100 });
       const res = await app.inject({
         method: 'POST',
@@ -928,6 +928,56 @@ describe('Brews API', () => {
       const after = json(await app.inject({ method: 'GET', url: `/api/bags/${bg.id}` }));
       expect(after.remainingGrams).toBe(132); // 150 - 18
       expect(after.frozenGrams).toBe(100); // freezer untouched
+    });
+
+    it('brews from frozen on a bag with no gram tracking', async () => {
+      // The situation on the real device: a bag frozen before gram tracking
+      // existed. It must still be brewable from frozen rather than forcing a
+      // full thaw, which would restart the clock on the whole bag.
+      const b = await createBean(app, roaster.id, 'Untracked Frozen Bean');
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/beans/${b.id}/recipes/${v60.id}`,
+        payload: { grinderTarget: 41 },
+      });
+      const bg = await createBag(app, b.id); // no bagSizeGrams
+      await app.inject({ method: 'POST', url: `/api/bags/${bg.id}/freeze`, payload: {} });
+
+      const before = json(await app.inject({ method: 'GET', url: `/api/bags/${bg.id}` }));
+      expect(before.pools.tracksGrams).toBe(false);
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/brews',
+        payload: {
+          bagId: bg.id,
+          methodId: v60.id,
+          parameters: { dose: 15, grindSize: 41 },
+          fromFrozen: true,
+        },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(json(res).brewedFromFrozen).toBe(true);
+
+      // Nothing to decrement, and the bag stays frozen with its clock paused.
+      const after = json(await app.inject({ method: 'GET', url: `/api/bags/${bg.id}` }));
+      expect(after.status).toBe('FROZEN');
+      expect(after.frozenAt).toBe(before.frozenAt);
+      expect(after.pools.frozenDaysOffRoast).toBe(before.pools.frozenDaysOffRoast);
+    });
+
+    it('does not require a dose when there are no grams to deduct', async () => {
+      const b = await createBean(app, roaster.id, 'Untracked No Dose Bean');
+      const bg = await createBag(app, b.id);
+      await app.inject({ method: 'POST', url: `/api/bags/${bg.id}/freeze`, payload: {} });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/brews',
+        payload: { bagId: bg.id, methodId: v60.id, fromFrozen: true },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(json(res).brewedFromFrozen).toBe(true);
     });
 
     it('the brew screen reports which pool it will draw from', async () => {

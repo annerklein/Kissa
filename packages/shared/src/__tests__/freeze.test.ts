@@ -387,9 +387,24 @@ describe('bags without gram tracking', () => {
     expect(err(thawBag(s, { grams: 50, now: day(2) }))).toMatch(/does not track grams/i);
   });
 
-  it('explains why it cannot be brewed from frozen', () => {
+  it('can still be brewed straight from frozen, with nothing to deduct', () => {
+    // Without gram tracking there is no amount to decrement, but the brew is
+    // still legitimate: the alternative is thawing the whole bag and
+    // restarting its clock, which is what brewing from frozen avoids.
     const s = ok(freezeBag(untrackedBag(), { now: day(1) })).state;
-    expect(err(consumeFrozen(s, { grams: 18, now: day(2) }))).toMatch(/does not track grams/i);
+    const outcome = ok(consumeFrozen(s, { grams: 18, now: day(2) }));
+
+    expect(outcome.grams).toBeNull();
+    expect(outcome.state.frozenAt).toEqual(s.frozenAt);
+    expect(outcome.state.status).toBe('FROZEN');
+    // And the coffee's age stays paused where it was.
+    expect(frozenDaysOffRoast(outcome.state, day(200))).toBe(1);
+  });
+
+  it('refuses a frozen brew when the bag is not frozen at all', () => {
+    expect(err(consumeFrozen(untrackedBag(), { grams: 18, now: day(2) }))).toMatch(
+      /nothing frozen/i
+    );
   });
 
   it('refuses to double-freeze', () => {
