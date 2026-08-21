@@ -10,6 +10,10 @@ node_modules
 # Development files
 .git
 .gitignore
+# .env holds deploy credentials (RPi host/user/password). It is git-ignored, and
+# must stay out of the build context too — the builder stage does COPY . . , so
+# without this the file would be baked into an image layer.
+.env
 .env.local
 .env.*.local
 *.md
