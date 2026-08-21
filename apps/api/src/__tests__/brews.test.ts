@@ -523,6 +523,222 @@ describe('Brews API', () => {
       });
       expect(res.statusCode).toBe(404);
     });
+
+    it('rejects an unknown applyTo', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/api/brews/00000000-0000-0000-0000-000000000000/apply-suggestion`,
+        payload: { applyTo: 'somewhere-else' },
+      });
+      expect(res.statusCode).toBe(400);
+    });
+
+    /**
+     * Builds a rated brew whose suggestion is guaranteed to be of a given kind,
+     * by feeding the engine sliders that reach that branch.
+     */
+    async function ratedBrew(opts: {
+      name: string;
+      sliders: Record<string, number>;
+      drawdownTime?: number;
+      grinderTarget?: number | null;
+      parameters?: Record<string, unknown>;
+      methodId?: string;
+    }) {
+      const b = await createBean(app, roaster.id, opts.name);
+      const bg = await createBag(app, b.id);
+      if (opts.grinderTarget !== null) {
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/beans/${b.id}/recipes/${opts.methodId ?? v60.id}`,
+          payload: { grinderTarget: opts.grinderTarget ?? 22 },
+        });
+      }
+      const brew = json(
+        await app.inject({
+          method: 'POST',
+          url: '/api/brews',
+          payload: {
+            bagId: bg.id,
+            methodId: opts.methodId ?? v60.id,
+            parameters: opts.parameters ?? { grindSize: 22, waterTemp: 94, ratio: 16 },
+          },
+        })
+      );
+      const rated = json(
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/brews/${brew.id}/rating`,
+          payload: {
+            ratingSliders: opts.sliders,
+            ...(opts.drawdownTime ? { drawdownTime: opts.drawdownTime } : {}),
+          },
+        })
+      );
+      return { bean: b, bag: bg, brew, suggestion: rated.suggestion };
+    }
+
+    const SOUR_SHORT = { balance: 2, sweetness: 3, clarity: 7, body: 7, finish: 7 };
+    const SOUR_NORMAL = { balance: 2, sweetness: 3, clarity: 7, body: 7, finish: 7 };
+    const THIN_BODY = { balance: 5, sweetness: 7, clarity: 7, body: 3, finish: 7 };
+    const GREAT = { balance: 5, sweetness: 8, clarity: 8, body: 7, finish: 8 };
+
+    it('applies a grind suggestion to the bean recipe by the suggested amount', async () => {
+      const { brew, suggestion } = await ratedBrew({
+        name: 'Grind Apply Bean',
+        sliders: SOUR_SHORT,
+        drawdownTime: 120, // short -> "Grind 2 clicks finer"
+        grinderTarget: 22,
+      });
+      expect(suggestion.primary.variable).toBe('grind');
+      expect(suggestion.primary.adjustment).toEqual({ kind: 'grindClicks', delta: -2 });
+
+      const res = json(
+        await app.inject({
+          method: 'POST',
+          url: `/api/brews/${brew.id}/apply-suggestion`,
+          payload: { applyTo: 'bag' },
+        })
+      );
+      expect(res.applied).toBe(true);
+      // 22 - 2 clicks finer = 20
+      expect(res.recipe.grinderTarget).toBe(20);
+    });
+
+    it('applies a temperature suggestion, which used to be silently dropped', async () => {
+      const { brew, suggestion } = await ratedBrew({
+        name: 'Temp Apply Bean',
+        sliders: SOUR_NORMAL,
+        drawdownTime: 180, // normal -> temperature suggestion
+        grinderTarget: 22,
+        parameters: { grindSize: 22, waterTemp: 94, ratio: 16 },
+      });
+      expect(suggestion.primary.variable).toBe('temperature');
+      expect(suggestion.primary.adjustment).toEqual({ kind: 'waterTemp', targetC: 96 });
+
+      const res = json(
+        await app.inject({
+          method: 'POST',
+          url: `/api/brews/${brew.id}/apply-suggestion`,
+          payload: { applyTo: 'bag' },
+        })
+      );
+      expect(res.applied).toBe(true);
+      expect(JSON.parse(res.recipe.recipeOverrides).waterTemp).toBe(96);
+    });
+
+    it('applies a ratio suggestion, which used to be silently dropped', async () => {
+      const { brew, suggestion } = await ratedBrew({
+        name: 'Ratio Apply Bean',
+        sliders: THIN_BODY,
+        grinderTarget: 22,
+        parameters: { grindSize: 22, waterTemp: 94, ratio: 16 },
+      });
+      expect(suggestion.primary.variable).toBe('ratio');
+      expect(suggestion.primary.adjustment).toEqual({ kind: 'ratio', target: 15 });
+
+      const res = json(
+        await app.inject({
+          method: 'POST',
+          url: `/api/brews/${brew.id}/apply-suggestion`,
+          payload: { applyTo: 'bag' },
+        })
+      );
+      expect(res.applied).toBe(true);
+      expect(JSON.parse(res.recipe.recipeOverrides).ratio).toBe(15);
+    });
+
+    it('reports applied:false for technique-only advice instead of faking success', async () => {
+      const { brew, suggestion } = await ratedBrew({
+        name: 'Technique Only Bean',
+        sliders: GREAT,
+        grinderTarget: 22,
+      });
+      expect(suggestion.primary.variable).toBe('none');
+      expect(suggestion.primary.adjustment).toBeUndefined();
+
+      const res = json(
+        await app.inject({
+          method: 'POST',
+          url: `/api/brews/${brew.id}/apply-suggestion`,
+          payload: { applyTo: 'bag' },
+        })
+      );
+      expect(res.success).toBe(true);
+      expect(res.applied).toBe(false);
+      expect(res.reason).toBeTruthy();
+    });
+
+    it('falls back to the brewed grind when the bean has no dialled-in target', async () => {
+      const { brew } = await ratedBrew({
+        name: 'No Target Bean',
+        sliders: SOUR_SHORT,
+        drawdownTime: 120,
+        grinderTarget: null, // no recipe row at all
+        parameters: { grindSize: 30, waterTemp: 94 },
+      });
+
+      const res = json(
+        await app.inject({
+          method: 'POST',
+          url: `/api/brews/${brew.id}/apply-suggestion`,
+          payload: { applyTo: 'bag' },
+        })
+      );
+      expect(res.applied).toBe(true);
+      // brewed at 30, suggestion says 2 finer
+      expect(res.recipe.grinderTarget).toBe(28);
+    });
+
+    it('"apply for next brew only" affects the next brew screen, then is spent', async () => {
+      const { bean: b, bag: bg, brew } = await ratedBrew({
+        name: 'Pending Adjust Bean',
+        sliders: SOUR_SHORT,
+        drawdownTime: 120,
+        grinderTarget: 22,
+      });
+
+      const applied = json(
+        await app.inject({
+          method: 'POST',
+          url: `/api/brews/${brew.id}/apply-suggestion`,
+          payload: { applyTo: 'next' },
+        })
+      );
+      expect(applied.applied).toBe(true);
+      expect(applied.appliedTo).toBe('next');
+
+      // The bean's persistent recipe must be untouched...
+      const beanAfter = json(await app.inject({ method: 'GET', url: `/api/beans/${b.id}` }));
+      const recipe = beanAfter.recipes.find((r: any) => r.methodId === v60.id);
+      expect(recipe.grinderTarget).toBe(22);
+
+      // ...but the next brew screen should show the adjusted grind.
+      const screen = json(
+        await app.inject({
+          method: 'GET',
+          url: `/api/brews/screen?bagId=${bg.id}&methodId=${v60.id}`,
+        })
+      );
+      expect(screen.pendingAdjustment).toEqual({ kind: 'grindClicks', delta: -2 });
+      expect(screen.scaledRecipe.grindSize).toBe(20);
+
+      // Logging a brew spends it.
+      await app.inject({
+        method: 'POST',
+        url: '/api/brews',
+        payload: { bagId: bg.id, methodId: v60.id, parameters: { grindSize: 20 } },
+      });
+
+      const screenAfter = json(
+        await app.inject({
+          method: 'GET',
+          url: `/api/brews/screen?bagId=${bg.id}&methodId=${v60.id}`,
+        })
+      );
+      expect(screenAfter.pendingAdjustment).toBeNull();
+      expect(screenAfter.scaledRecipe.grindSize).toBe(22);
+    });
   });
 
   // ---------------------------------------------------------------------------

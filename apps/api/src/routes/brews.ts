@@ -1,7 +1,13 @@
 import { FastifyInstance } from 'fastify';
 import { prisma } from '../db/client.js';
 import { BrewLogCreateSchema, BrewLogRatingSchema, computeSmartScore, computeEffectiveDaysOffRoast } from '@kissa/shared';
+import type { SuggestionAdjustment } from '@kissa/shared';
 import { generateSuggestion } from '../recommendation/engine.js';
+
+/** Keep a computed recipe value inside the range the schemas accept. */
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
 
 export async function brewsRoutes(server: FastifyInstance) {
   // GET /api/brews
@@ -77,6 +83,31 @@ export async function brewsRoutes(server: FastifyInstance) {
       ...recipeOverrides,
     };
 
+    // A one-shot adjustment accepted via "Apply for next brew only" layers on
+    // top of the bean's recipe for exactly this brew. POST /api/brews clears it.
+    let pendingAdjustment: SuggestionAdjustment | null = null;
+    let pendingGrindDelta = 0;
+    if (recipeRecord?.pendingAdjustment) {
+      try {
+        pendingAdjustment = JSON.parse(recipeRecord.pendingAdjustment);
+      } catch {
+        pendingAdjustment = null;
+      }
+      if (pendingAdjustment) {
+        switch (pendingAdjustment.kind) {
+          case 'grindClicks':
+            pendingGrindDelta = pendingAdjustment.delta;
+            break;
+          case 'waterTemp':
+            recipe.waterTemp = clamp(pendingAdjustment.targetC, 80, 100);
+            break;
+          case 'ratio':
+            recipe.ratio = pendingAdjustment.target;
+            break;
+        }
+      }
+    }
+
     // Calculate scaled recipe
     const defaultServings = settings?.defaultServings || 2;
     const defaultGramsPerServing = recipe.dose || settings?.gramsPerServing || 15;
@@ -109,12 +140,17 @@ export async function brewsRoutes(server: FastifyInstance) {
       },
       recipe: recipeRecord,
       currentGrinderSetting: grinder?.currentSetting || 20,
+      pendingAdjustment,
       scaledRecipe: {
         dose,
         water,
         ratio,
         gramsPerServing: defaultGramsPerServing,
-        grindSize: recipeRecord?.grinderTarget || recipe.grindSize || 20,
+        grindSize: clamp(
+          (recipeRecord?.grinderTarget || recipe.grindSize || 20) + pendingGrindDelta,
+          1,
+          99
+        ),
         waterTemp: recipe.waterTemp,
         steps: steps.map((step: { waterRatio?: number; [key: string]: unknown }) => ({
           ...step,
@@ -204,6 +240,15 @@ export async function brewsRoutes(server: FastifyInstance) {
         bag.totalFrozenDays || 0,
         bag.status === 'FROZEN' ? bag.frozenAt : null,
       );
+    }
+
+    // A one-shot adjustment is spent as soon as the brew it was meant for is
+    // logged, so it never silently affects a second brew.
+    if (bag) {
+      await prisma.beanMethodRecipe.updateMany({
+        where: { beanId: bag.beanId, methodId: rest.methodId, pendingAdjustment: { not: null } },
+        data: { pendingAdjustment: null },
+      });
     }
 
     const brew = await prisma.brewLog.create({
@@ -336,17 +381,20 @@ export async function brewsRoutes(server: FastifyInstance) {
   // POST /api/brews/:id/apply-suggestion
   server.post('/brews/:id/apply-suggestion', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const { applyTo } = request.body as { applyTo: 'bag' | 'next' };
+    const { applyTo } = request.body as { applyTo?: 'bag' | 'next' };
+
+    if (applyTo !== 'bag' && applyTo !== 'next') {
+      return reply.status(400).send({
+        error: 'ValidationError',
+        message: "applyTo must be 'bag' or 'next'",
+      });
+    }
 
     const brew = await prisma.brewLog.findUnique({
       where: { id },
-      include: { 
+      include: {
         method: true,
-        bag: {
-          include: {
-            bean: true
-          }
-        }
+        bag: { include: { bean: true } },
       },
     });
 
@@ -363,29 +411,95 @@ export async function brewsRoutes(server: FastifyInstance) {
       data: { suggestionAccepted: true },
     });
 
-    // If applying to bean, update the bean's recipe
-    if (applyTo === 'bag') {
-      const suggestion = JSON.parse(brew.suggestionShown);
+    const suggestion = JSON.parse(brew.suggestionShown);
+    const adjustment: SuggestionAdjustment | undefined = suggestion.primary?.adjustment;
 
-      // Apply grind changes to bean recipe
-      if (suggestion.primary?.variable === 'grind') {
-        const currentRecipe = await prisma.beanMethodRecipe.findUnique({
-          where: {
-            beanId_methodId: { beanId: brew.bag.beanId, methodId: brew.methodId },
-          },
-        });
-
-        if (currentRecipe?.grinderTarget) {
-          const adjustment = suggestion.primary.action.includes('finer') ? -1 : 1;
-          await prisma.beanMethodRecipe.update({
-            where: { id: currentRecipe.id },
-            data: { grinderTarget: currentRecipe.grinderTarget + adjustment },
-          });
-        }
-      }
+    // Technique advice ("remove from heat earlier", "keep current settings")
+    // has nothing to store. Say so rather than reporting a successful apply.
+    if (!adjustment) {
+      return {
+        success: true,
+        applied: false,
+        appliedTo: applyTo,
+        reason:
+          'This suggestion is a technique change, so there is nothing to save on the recipe.',
+      };
     }
 
-    return { success: true, appliedTo: applyTo };
+    if (applyTo === 'next') {
+      // One-shot: consumed by the next brew of this bean+method.
+      const recipe = await prisma.beanMethodRecipe.upsert({
+        where: {
+          beanId_methodId: { beanId: brew.bag.beanId, methodId: brew.methodId },
+        },
+        update: { pendingAdjustment: JSON.stringify(adjustment) },
+        create: {
+          beanId: brew.bag.beanId,
+          methodId: brew.methodId,
+          pendingAdjustment: JSON.stringify(adjustment),
+        },
+      });
+
+      return { success: true, applied: true, appliedTo: 'next', adjustment, recipe };
+    }
+
+    // applyTo === 'bag': fold the change into the bean's persistent recipe.
+    const brewParams = brew.parameters ? JSON.parse(brew.parameters) : {};
+    const existing = await prisma.beanMethodRecipe.findUnique({
+      where: {
+        beanId_methodId: { beanId: brew.bag.beanId, methodId: brew.methodId },
+      },
+    });
+
+    const overrides: Record<string, unknown> = existing?.recipeOverrides
+      ? JSON.parse(existing.recipeOverrides)
+      : {};
+    let grinderTarget = existing?.grinderTarget ?? null;
+
+    switch (adjustment.kind) {
+      case 'grindClicks': {
+        // Fall back to the grind actually used for this brew when the bean has
+        // no dialled-in target yet, so accepting a suggestion on a fresh bean
+        // stores something instead of silently doing nothing.
+        const base = grinderTarget ?? brewParams.grindSize ?? null;
+        if (base === null) {
+          return {
+            success: true,
+            applied: false,
+            appliedTo: 'bag',
+            reason:
+              'No grinder setting is recorded for this bean and method yet, so there is no baseline to adjust.',
+          };
+        }
+        grinderTarget = clamp(base + adjustment.delta, 1, 99);
+        break;
+      }
+      case 'waterTemp':
+        // BrewParametersSchema only accepts 80-100°C.
+        overrides.waterTemp = clamp(adjustment.targetC, 80, 100);
+        break;
+      case 'ratio':
+        overrides.ratio = adjustment.target;
+        break;
+    }
+
+    const recipe = await prisma.beanMethodRecipe.upsert({
+      where: {
+        beanId_methodId: { beanId: brew.bag.beanId, methodId: brew.methodId },
+      },
+      update: {
+        grinderTarget,
+        recipeOverrides: JSON.stringify(overrides),
+      },
+      create: {
+        beanId: brew.bag.beanId,
+        methodId: brew.methodId,
+        grinderTarget,
+        recipeOverrides: JSON.stringify(overrides),
+      },
+    });
+
+    return { success: true, applied: true, appliedTo: 'bag', adjustment, recipe };
   });
 
   // DELETE /api/brews/:id

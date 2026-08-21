@@ -83,10 +83,19 @@ function RatePageContent() {
     },
   });
 
+  const [applyNotice, setApplyNotice] = useState<string | null>(null);
+
   const suggestionMutation = useMutation({
     mutationFn: (applyTo: 'bag' | 'next') => applySuggestion(brewId!, applyTo),
-    onSuccess: () => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries();
+      // The server reports applied:false when a suggestion is technique-only
+      // (or there is no grind baseline to adjust). Navigating away silently in
+      // that case is what made the button look like it worked when it hadn't.
+      if (result?.applied === false) {
+        setApplyNotice(result.reason || 'Nothing to save for this suggestion.');
+        return;
+      }
       router.push('/');
     },
   });
@@ -173,6 +182,27 @@ function RatePageContent() {
               onIgnore={() => router.push('/')}
               isApplying={suggestionMutation.isPending}
             />
+
+            {applyNotice && (
+              <div className="mt-3 card bg-coffee-50 border border-coffee-200">
+                <p className="text-sm text-coffee-700">{applyNotice}</p>
+                <button
+                  onClick={() => router.push('/')}
+                  className="btn-secondary w-full mt-3"
+                >
+                  Done
+                </button>
+              </div>
+            )}
+
+            {suggestionMutation.isError && (
+              <p className="mt-3 text-sm text-red-600" role="alert">
+                Couldn&apos;t apply that suggestion:{' '}
+                {suggestionMutation.error instanceof Error
+                  ? suggestionMutation.error.message
+                  : 'unknown error'}
+              </p>
+            )}
           </div>
         </div>
       </main>

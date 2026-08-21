@@ -55,13 +55,15 @@ function generateV60Suggestion(
       return {
         primary: {
           variable: 'grind',
-          action: 'Grind 1-2 clicks finer',
+          action: 'Grind 2 clicks finer',
           rationale: 'Short drawdown with sour notes suggests under-extraction. Finer grind will slow flow and increase extraction.',
+          adjustment: { kind: 'grindClicks', delta: -2 },
         },
         secondary: {
           variable: 'temperature',
-          action: 'Increase water temp by 1-2°C',
+          action: `Increase water temp to ${(parameters.waterTemp || 94) + 2}°C`,
           rationale: 'Higher temperature can help extract more sweetness.',
+          adjustment: { kind: 'waterTemp', targetC: (parameters.waterTemp || 94) + 2 },
         },
       };
     }
@@ -72,11 +74,13 @@ function generateV60Suggestion(
         variable: 'temperature',
         action: `Increase water temp to ${(parameters.waterTemp || 94) + 2}°C`,
         rationale: 'Higher temperature extracts more sugars and reduces sourness.',
+        adjustment: { kind: 'waterTemp', targetC: (parameters.waterTemp || 94) + 2 },
       },
       secondary: {
         variable: 'grind',
         action: 'Try 1 click finer',
         rationale: 'Finer grind increases contact time and extraction.',
+        adjustment: { kind: 'grindClicks', delta: -1 },
       },
     };
   }
@@ -87,8 +91,9 @@ function generateV60Suggestion(
       return {
         primary: {
           variable: 'grind',
-          action: 'Grind 1-2 clicks coarser',
+          action: 'Grind 2 clicks coarser',
           rationale: 'Long drawdown with bitter notes suggests over-extraction. Coarser grind will speed flow.',
+          adjustment: { kind: 'grindClicks', delta: 2 },
         },
         secondary: {
           variable: 'agitation',
@@ -103,11 +108,13 @@ function generateV60Suggestion(
         variable: 'temperature',
         action: `Decrease water temp to ${(parameters.waterTemp || 96) - 2}°C`,
         rationale: 'Lower temperature reduces extraction of bitter compounds.',
+        adjustment: { kind: 'waterTemp', targetC: (parameters.waterTemp || 96) - 2 },
       },
       secondary: {
         variable: 'grind',
         action: 'Try 1 click coarser',
         rationale: 'Coarser grind reduces surface area and extraction.',
+        adjustment: { kind: 'grindClicks', delta: 1 },
       },
     };
   }
@@ -119,17 +126,23 @@ function generateV60Suggestion(
         variable: 'grind',
         action: 'Grind 1 click coarser',
         rationale: 'Slightly coarser grind can improve cup clarity.',
+        adjustment: { kind: 'grindClicks', delta: 1 },
       },
     };
   }
 
   // Good extraction but low body
   if (sliders.body < 5) {
+    // Tighten by 1 against whatever ratio was actually brewed, rather than
+    // hard-coding 16 -> 15, so the advice matches the recipe in front of the user.
+    const currentRatio = parameters.ratio || 16;
+    const tighterRatio = Math.max(8, currentRatio - 1);
     return {
       primary: {
         variable: 'ratio',
-        action: 'Try a tighter ratio (15:1 instead of 16:1)',
+        action: `Try a tighter ratio (${tighterRatio}:1 instead of ${currentRatio}:1)`,
         rationale: 'Less water relative to coffee increases body.',
+        adjustment: { kind: 'ratio', target: tighterRatio },
       },
     };
   }
@@ -155,8 +168,9 @@ function generateMokaSuggestion(
     return {
       primary: {
         variable: 'grind',
-        action: 'Grind 1-2 clicks finer',
+        action: 'Grind 2 clicks finer',
         rationale: 'Finer grind will increase extraction and reduce sourness.',
+        adjustment: { kind: 'grindClicks', delta: -2 },
       },
       secondary: {
         variable: 'heat',
@@ -189,6 +203,7 @@ function generateMokaSuggestion(
         variable: 'grind',
         action: 'Grind 1 click coarser',
         rationale: 'Slightly coarser grind reduces intensity and bitterness.',
+        adjustment: { kind: 'grindClicks', delta: 1 },
       },
     };
   }

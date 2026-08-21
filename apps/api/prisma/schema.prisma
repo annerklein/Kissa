@@ -136,6 +136,10 @@ model BeanMethodRecipe {
   method          Method     @relation(fields: [methodId], references: [id], onDelete: Cascade)
   grinderTarget   Float?
   recipeOverrides String?    // JSON for overrides to default method params
+  // JSON SuggestionAdjustment accepted via "Apply for next brew only".
+  // Applied to the next brew of this bean+method, then cleared. Distinct from
+  // recipeOverrides, which is the bean's persistent recipe.
+  pendingAdjustment String?
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
 

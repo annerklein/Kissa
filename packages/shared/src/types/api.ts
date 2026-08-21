@@ -90,17 +90,35 @@ export interface RecipeStep {
 // SUGGESTION
 // ============================================
 
+/**
+ * Machine-readable form of a suggestion's `action`.
+ *
+ * The apply endpoint used to infer intent by string-matching the English
+ * action text (`action.includes('finer') ? -1 : 1`), which meant every
+ * non-grind suggestion was silently discarded and every grind suggestion moved
+ * by exactly one click no matter what it said. Suggestions that the app can
+ * actually persist now carry the change explicitly; technique-only advice
+ * ("remove from heat earlier") carries none, and callers must treat that as
+ * "nothing to store" rather than as success.
+ */
+export type SuggestionAdjustment =
+  /** Signed grinder click delta. Negative is finer, positive is coarser. */
+  | { kind: 'grindClicks'; delta: number }
+  /** Absolute target brew-water temperature, in °C. */
+  | { kind: 'waterTemp'; targetC: number }
+  /** Absolute target brew ratio (water:coffee), e.g. 15 for 15:1. */
+  | { kind: 'ratio'; target: number };
+
+export interface SuggestionStep {
+  variable: string;
+  action: string;
+  rationale: string;
+  adjustment?: SuggestionAdjustment;
+}
+
 export interface Suggestion {
-  primary: {
-    variable: string;
-    action: string;
-    rationale: string;
-  };
-  secondary?: {
-    variable: string;
-    action: string;
-    rationale: string;
-  };
+  primary: SuggestionStep;
+  secondary?: SuggestionStep;
 }
 
 export interface RatingResponse {
