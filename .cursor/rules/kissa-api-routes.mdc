@@ -96,9 +96,16 @@ Base URL: `http://localhost:3001` (dev) / `$PROD_API_URL` from `.env` (prod)
 |--------|------|-------------|
 | GET | `/api/bags` | List all bags |
 | GET | `/api/bags/:id` | Get bag with bean, roaster, recipes, brew logs |
-| PATCH | `/api/bags/:id` | Update bag (status, availability, tubePosition) |
+| PATCH | `/api/bags/:id` | Update bag (status, availability, tubePosition). Rejects `frozenGrams` — derived state |
+| POST | `/api/bags/:id/freeze` | Freeze `{ grams }`, or the whole tube if omitted |
+| POST | `/api/bags/:id/thaw` | Thaw `{ grams }`, or the whole freezer if omitted |
 | DELETE | `/api/bags/:id` | Delete bag |
-| GET | `/api/available-beans` | Available bags with grinder deltas. Query: `?methodId=` |
+| GET | `/api/available-beans` | Returns `bags` (ambient rotation) and `frozenBags`, with grinder deltas. Query: `?methodId=` |
+
+Freeze/thaw refusals are `409 InvalidTransition` with a plain-language reason.
+Bag responses carry a derived `pools` object (`ambientGrams`, `frozenGrams`,
+`ambientDaysOffRoast`, `frozenDaysOffRoast`, `currentFreezeDays`,
+`hasFrozenPortion`, `isFullyFrozen`, `tracksGrams`).
 
 ### Methods
 
@@ -114,12 +121,25 @@ Base URL: `http://localhost:3001` (dev) / `$PROD_API_URL` from `.env` (prod)
 |--------|------|-------------|
 | GET | `/api/brews` | List brews. Query: `?bagId=` |
 | GET | `/api/brews/:id` | Get brew with bag, bean, roaster, method |
-| POST | `/api/brews` | Create brew (also updates grinder state) |
+| POST | `/api/brews` | Create brew (also updates grinder state, deducts the dose). `{ fromFrozen: true }` takes the dose from the freezer |
 | PATCH | `/api/brews/:id` | Update brew |
 | DELETE | `/api/brews/:id` | Delete brew |
-| GET | `/api/brews/screen` | Brew screen data. Query: `?bagId=&methodId=` |
+| GET | `/api/brews/screen` | Brew screen data. Query: `?bagId=&methodId=&fromFrozen=` |
 | PATCH | `/api/brews/:id/rating` | Submit rating (computes score + suggestion) |
-| POST | `/api/brews/:id/apply-suggestion` | Apply suggestion to recipe. Body: `{applyTo: 'bag'}` |
+| POST | `/api/brews/:id/apply-suggestion` | Apply suggestion. Body: `{applyTo: 'bag' \| 'next'}` |
+
+**Applying suggestions.** Suggestions carry a machine-readable
+`adjustment` (`grindClicks` / `waterTemp` / `ratio`) next to the human text; the
+apply path uses that, never string-matching the action. `applyTo: 'bag'` folds
+it into the bean's recipe, `'next'` stores a one-shot `pendingAdjustment` the
+brew screen applies and the next logged brew clears. Technique-only advice
+returns `{ applied: false, reason }` — callers must not report success.
+
+**Brewing from frozen.** `GET /api/brews/screen?fromFrozen=1` reports `source`,
+`availableGrams` and `sourceDaysOffRoast` so the UI can cap the dose. `POST
+/api/brews` with `fromFrozen` deducts from `frozenGrams`, records
+`brewedFromFrozen`, and stores the frozen pool's paused age as `daysOffRoast`.
+Overdrawing is a `409` and mutates nothing.
 
 ### Analytics
 

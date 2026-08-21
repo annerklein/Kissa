@@ -282,24 +282,66 @@ Open bags can be assigned a **tube position**: Left, Middle, or Right. Correspon
 
 ### Freeze Bag
 
-Bags can be **frozen** to pause the aging clock. Three modes:
-1. **Full freeze** — OPEN → FROZEN, sets `frozenAt`, removes from rotation
-2. **Partial freeze (portion)** — Bag stays OPEN, sets `frozenGrams` + `frozenAt`, remains in rotation. The bag is one entity throughout.
-3. **Create frozen** — "Add Bag" modal with freeze toggle. Sets `isFrozenBag: true` (marks as split, not separate purchase)
+A bag holds coffee in **two pools**, and each ages on its own clock:
 
-**Thaw (full):** Frozen duration added to `totalFrozenDays`, `frozenAt` cleared, `frozenGrams` cleared, status → OPEN, added to rotation.
+| Pool | Field | Clock |
+|------|-------|-------|
+| Ambient (in the tube) | `remainingGrams` | runs normally |
+| Frozen (in the freezer) | `frozenGrams` | paused since `frozenAt` |
 
-**Thaw (portion):** Frozen duration added to `totalFrozenDays`, `frozenAt` cleared, `frozenGrams` cleared. Bag stays OPEN.
+Ages are stored as frozen-day credit against `roastDate`:
 
-**Single bag identity:** A bag is NEVER duplicated. All freeze/thaw/portion operations modify the same bag record. `frozenGrams` tracks how many grams are frozen while the bag stays in rotation.
+```
+ambient effective age = elapsed(roast -> now)      - totalFrozenDays
+frozen  effective age = elapsed(roast -> frozenAt) - frozenBankedDays
+```
 
-**Freeze from home page:** Available beans on the overview page have a freeze button (❄) that opens a modal with Full/Portion options.
+All rules live in `packages/shared/src/utils/freeze.ts` as pure functions
+(`freezeBag`, `thawBag`, `consumeFrozen`, `describeBagPools`, `formatBagAge`).
+Routes call these; they never reimplement the arithmetic.
 
-**Effective days off roast:** `(today - roastDate) - totalFrozenDays - currentFreezeDuration`. Computed by `computeEffectiveDaysOffRoast()`.
+**Operations** are expressed as intent, not as inferred status patches:
 
-**Multiple cycles:** Supported. `totalFrozenDays` accumulates across all freeze/thaw cycles.
+| Intent | Call |
+|--------|------|
+| Freeze the whole tube | `POST /api/bags/:id/freeze` `{}` |
+| Freeze a portion | `POST /api/bags/:id/freeze` `{ grams }` |
+| Thaw everything | `POST /api/bags/:id/thaw` `{}` |
+| Thaw a portion | `POST /api/bags/:id/thaw` `{ grams }` |
+| Brew from frozen | `POST /api/brews` `{ ..., fromFrozen: true }` |
 
-**Unified Thaw UI:** "🔥 Thaw" button appears consistently everywhere a frozen bag or frozen portion is displayed (home page, bean detail, frozen section).
+`grams` always means **the amount to move**, never the amount to leave behind.
+Refusals are `409 InvalidTransition` with a plain-language reason.
+
+**Blending.** When grams move between pools, the destination pool's age becomes
+the gram-weighted average of what it held and what arrived. Thawing 40g of
+two-week-old coffee into 150g of two-month-old coffee reports a blended age
+rather than claiming the whole tube is fresh.
+
+**Refreezing** merges into the existing frozen pool, so previously banked
+freeze time is preserved rather than restarted. `totalFrozenDays` accumulates
+across cycles.
+
+**Status is derived** from the pools, never set by hand:
+- `OPEN` — coffee in the tube (may also have a frozen portion)
+- `FROZEN` — tube empty, freezer not
+- `FINISHED` — both empty, or explicitly marked finished
+
+`isAvailable` mirrors "in the ambient rotation", i.e. `status === 'OPEN'`.
+
+**Single bag identity.** A bag is never duplicated. Every freeze, thaw, and
+frozen brew mutates the same row.
+
+**Bags without gram tracking** (`remainingGrams` null) support whole-bag freeze
+and thaw only. Portions and frozen brews need a bag size, and the API says so.
+
+**UI.** The home page rotation lists bags with coffee in the tube; the Frozen
+section lists anything holding frozen coffee. A partially frozen bag appears in
+both, labelled with how much is in each place. Tapping a frozen bag offers
+"Brew from frozen" (pick a recipe) and "Thaw".
+
+**Do not** write `frozenGrams` through `PATCH /api/bags/:id` — it is derived
+state and the route rejects it.
 
 ### Grinder Delta
 
