@@ -37,15 +37,15 @@ async function addBag(beanId: string, data: any) {
 }
 
 interface RecipeOverrides {
-  dose?: number;
-  water?: number;
-  waterTemp?: number;
-  ratio?: number;
-  extractionTime?: number;
-  steepTime?: number;
+  dose?: number | null;
+  water?: number | null;
+  waterTemp?: number | null;
+  ratio?: number | null;
+  extractionTime?: number | null;
+  steepTime?: number | null;
 }
 
-async function updateBeanRecipe(beanId: string, methodId: string, grinderTarget: number, recipeOverrides?: RecipeOverrides) {
+async function updateBeanRecipe(beanId: string, methodId: string, grinderTarget: number | undefined, recipeOverrides?: RecipeOverrides) {
   const res = await fetch(`${API_URL}/api/beans/${beanId}/recipes/${methodId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -54,7 +54,10 @@ async function updateBeanRecipe(beanId: string, methodId: string, grinderTarget:
       recipeOverrides: recipeOverrides && Object.keys(recipeOverrides).length > 0 ? recipeOverrides : undefined,
     }),
   });
-  if (!res.ok) throw new Error('Failed to update recipe');
+  if (!res.ok) {
+    const details = await res.json().catch(() => null);
+    throw new Error(details?.message || 'Failed to update recipe');
+  }
   return res.json();
 }
 
@@ -269,7 +272,7 @@ export default function BeanProfilePage() {
   });
 
   const updateRecipeMutation = useMutation({
-    mutationFn: ({ beanId, methodId, grinderTarget, recipeOverrides }: { beanId: string; methodId: string; grinderTarget: number; recipeOverrides?: RecipeOverrides }) =>
+    mutationFn: ({ beanId, methodId, grinderTarget, recipeOverrides }: { beanId: string; methodId: string; grinderTarget?: number; recipeOverrides?: RecipeOverrides }) =>
       updateBeanRecipe(beanId, methodId, grinderTarget, recipeOverrides),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['bean', beanId] });
@@ -380,6 +383,15 @@ export default function BeanProfilePage() {
 
   return (
     <main className="min-h-screen px-3 sm:px-4 pt-4 max-w-2xl mx-auto pb-24">
+      {(addBagMutation.error || freezeBagMutation.error || freezePartialMutation.error ||
+        thawFullMutation.error || thawPortionMutation.error || clearPortionMutation.error ||
+        updateRecipeMutation.error || deleteBrewMutation.error) && (
+        <p role="alert" className="mb-3 text-sm text-red-600">
+          {(addBagMutation.error || freezeBagMutation.error || freezePartialMutation.error ||
+            thawFullMutation.error || thawPortionMutation.error || clearPortionMutation.error ||
+            updateRecipeMutation.error || deleteBrewMutation.error)?.message}
+        </p>
+      )}
       {/* Header */}
       <header className="mb-6">
         <div className="flex justify-between items-start">
@@ -562,7 +574,6 @@ export default function BeanProfilePage() {
                                 beanId: bean.id,
                                 methodId: method.id,
                                 grinderTarget: value,
-                                recipeOverrides,
                               });
                             }}
                             className="w-full px-2 py-1 text-sm text-center font-bold border border-coffee-200 rounded"
@@ -579,8 +590,7 @@ export default function BeanProfilePage() {
                               updateRecipeMutation.mutate({
                                 beanId: bean.id,
                                 methodId: method.id,
-                                grinderTarget: existingRecipe.grinderTarget || 20,
-                                recipeOverrides: { ...recipeOverrides, dose: value },
+                                recipeOverrides: { dose: value ?? null },
                               });
                             }}
                             className="w-full px-2 py-1 text-sm text-center border border-coffee-200 rounded"
@@ -598,8 +608,7 @@ export default function BeanProfilePage() {
                                 updateRecipeMutation.mutate({
                                   beanId: bean.id,
                                   methodId: method.id,
-                                  grinderTarget: existingRecipe.grinderTarget || 20,
-                                  recipeOverrides: { ...recipeOverrides, water: value },
+                                recipeOverrides: { water: value ?? null },
                                 });
                               }}
                               className="w-full px-2 py-1 text-sm text-center border border-coffee-200 rounded"
@@ -618,8 +627,7 @@ export default function BeanProfilePage() {
                                 updateRecipeMutation.mutate({
                                   beanId: bean.id,
                                   methodId: method.id,
-                                  grinderTarget: existingRecipe.grinderTarget || 20,
-                                  recipeOverrides: { ...recipeOverrides, ratio: value },
+                                recipeOverrides: { ratio: value ?? null },
                                 });
                               }}
                               className="w-full px-2 py-1 text-sm text-center border border-coffee-200 rounded"
@@ -638,8 +646,7 @@ export default function BeanProfilePage() {
                                 updateRecipeMutation.mutate({
                                   beanId: bean.id,
                                   methodId: method.id,
-                                  grinderTarget: existingRecipe.grinderTarget || 20,
-                                  recipeOverrides: { ...recipeOverrides, waterTemp: value },
+                                recipeOverrides: { waterTemp: value ?? null },
                                 });
                               }}
                               className="w-full px-2 py-1 text-sm text-center border border-coffee-200 rounded"
@@ -658,8 +665,7 @@ export default function BeanProfilePage() {
                                 updateRecipeMutation.mutate({
                                   beanId: bean.id,
                                   methodId: method.id,
-                                  grinderTarget: existingRecipe.grinderTarget || 20,
-                                  recipeOverrides: { ...recipeOverrides, extractionTime: value },
+                                recipeOverrides: { extractionTime: value ?? null },
                                 });
                               }}
                               className="w-full px-2 py-1 text-sm text-center border border-coffee-200 rounded"
@@ -678,8 +684,7 @@ export default function BeanProfilePage() {
                                 updateRecipeMutation.mutate({
                                   beanId: bean.id,
                                   methodId: method.id,
-                                  grinderTarget: existingRecipe.grinderTarget || 20,
-                                  recipeOverrides: { ...recipeOverrides, steepTime: value },
+                                recipeOverrides: { steepTime: value ?? null },
                                 });
                               }}
                               className="w-full px-2 py-1 text-sm text-center border border-coffee-200 rounded"
@@ -783,6 +788,12 @@ export default function BeanProfilePage() {
                               </p>
                             )}
                           </div>
+                          {brew.computedScore == null && (
+                            <button type="button" className="ml-auto px-2 py-1 text-sm underline"
+                              onClick={() => router.push(`/rate?brewId=${brew.id}`)}>
+                              Rate
+                            </button>
+                          )}
                           <button
                             onClick={() => setConfirmState({
                               type: 'deleteBrew',

@@ -1,6 +1,29 @@
+import { z } from 'zod';
+import { writeTransaction } from '../db/write.js';
 import { FastifyInstance } from 'fastify';
 import { prisma } from '../db/client.js';
 import { BeanCreateSchema, BeanUpdateSchema, BagCreateSchema } from '@kissa/shared';
+
+const optionalPositive = z.number().finite().positive().nullish();
+const RecipeInputSchema = z.object({
+  grinderTarget: z.number().finite().min(1).max(99).nullish(),
+  recipeOverrides: z.object({
+    dose: optionalPositive,
+    water: optionalPositive,
+    ratio: optionalPositive,
+    waterTemp: z.number().finite().min(80).max(100).nullish(),
+    extractionTime: optionalPositive,
+    steepTime: optionalPositive,
+  }).passthrough().optional(),
+});
+
+const NewBeanSchema = BeanCreateSchema.extend({
+  bag: z.object({
+    roastDate: z.coerce.date(),
+    bagSizeGrams: z.number().int().positive().optional(),
+  }).optional(),
+  recipes: z.array(RecipeInputSchema.extend({ methodId: z.string().uuid() })).optional(),
+});
 
 export async function beansRoutes(server: FastifyInstance) {
   // GET /api/beans
@@ -73,7 +96,7 @@ export async function beansRoutes(server: FastifyInstance) {
 
   // POST /api/beans
   server.post('/beans', async (request, reply) => {
-    const body = BeanCreateSchema.safeParse(request.body);
+    const body = NewBeanSchema.safeParse(request.body);
 
     if (!body.success) {
       return reply.status(400).send({
@@ -82,11 +105,15 @@ export async function beansRoutes(server: FastifyInstance) {
       });
     }
 
-    const { tastingNotesExpected, ...rest } = body.data;
+    const { tastingNotesExpected, bag, recipes, ...rest } = body.data;
 
     const bean = await prisma.bean.create({
       data: {
         ...rest,
+        bags: bag ? { create: { ...bag, remainingGrams: bag.bagSizeGrams } } : undefined,
+        recipes: recipes ? { create: recipes.map(({ recipeOverrides, ...recipe }) => ({
+          ...recipe, recipeOverrides: recipeOverrides ? JSON.stringify(recipeOverrides) : undefined,
+        })) } : undefined,
         tastingNotesExpected: tastingNotesExpected
           ? JSON.stringify(tastingNotesExpected)
           : null,
@@ -169,13 +196,17 @@ export async function beansRoutes(server: FastifyInstance) {
 
     // Initialize remainingGrams from bagSizeGrams if provided
     if (bagData.bagSizeGrams && bagData.remainingGrams === undefined) {
-      bagData.remainingGrams = bagData.bagSizeGrams;
+      bagData.remainingGrams = Math.max(0, bagData.bagSizeGrams - (bagData.frozenGrams ?? 0));
     }
 
     // If creating a frozen bag, set frozenAt automatically
     if (bagData.status === 'FROZEN') {
       bagData.frozenAt = bagData.frozenAt || new Date();
       bagData.isAvailable = false;
+      if (bagData.remainingGrams != null || bagData.frozenGrams != null) {
+        bagData.frozenGrams = (bagData.frozenGrams ?? 0) + (bagData.remainingGrams ?? 0);
+        bagData.remainingGrams = 0;
+      }
     }
 
     // Create the bag - recipes are now on the bean, no inheritance needed per bag
@@ -189,25 +220,26 @@ export async function beansRoutes(server: FastifyInstance) {
   // PATCH /api/beans/:id/recipes/:methodId
   server.patch('/beans/:id/recipes/:methodId', async (request, reply) => {
     const { id: beanId, methodId } = request.params as { id: string; methodId: string };
-    const { grinderTarget, recipeOverrides } = request.body as any;
-
-    const recipe = await prisma.beanMethodRecipe.upsert({
-      where: {
-        beanId_methodId: { beanId, methodId },
-      },
-      update: {
-        grinderTarget,
-        recipeOverrides: recipeOverrides ? JSON.stringify(recipeOverrides) : undefined,
-      },
-      create: {
-        beanId,
-        methodId,
-        grinderTarget,
-        recipeOverrides: recipeOverrides ? JSON.stringify(recipeOverrides) : undefined,
-      },
+    const parsed = RecipeInputSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'ValidationError', message: parsed.error.message });
+    }
+    const { grinderTarget, recipeOverrides } = parsed.data;
+    const where = { beanId_methodId: { beanId, methodId } };
+    return writeTransaction(async (tx) => {
+      const existing = await tx.beanMethodRecipe.findUnique({ where });
+      let recipeJson: string | undefined;
+      if (recipeOverrides) {
+        const overrides = existing?.recipeOverrides ? JSON.parse(existing.recipeOverrides) : {};
+        for (const [key, value] of Object.entries(recipeOverrides)) {
+          if (value === null) delete overrides[key];
+          else overrides[key] = value;
+        }
+        recipeJson = JSON.stringify(overrides);
+      }
+      const data = { grinderTarget, recipeOverrides: recipeJson };
+      return tx.beanMethodRecipe.upsert({ where, update: data, create: { beanId, methodId, ...data } });
     });
-
-    return recipe;
   });
 
   // DELETE /api/beans/:id/recipes/:methodId

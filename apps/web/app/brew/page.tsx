@@ -7,6 +7,7 @@ import React from 'react';
 import { GrinderCard } from '../../components/GrinderCard';
 import { ServingsControl } from '../../components/ServingsControl';
 import { RecipeCard } from '../../components/RecipeCard';
+import { addToQueue } from '../../lib/offline-queue';
 import { Logo } from '../../components/Logo';
 // Tube position is displayed inline in the hero header
 
@@ -26,7 +27,19 @@ async function createBrew(data: {
   methodId: string;
   parameters?: any;
   fromFrozen?: boolean;
+  clientBrewId?: string;
 }) {
+  if (!navigator.onLine) {
+    // randomUUID requires HTTPS, while the Pi is commonly used over local HTTP.
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const clientBrewId = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16),
+      hex.slice(16, 20), hex.slice(20)].join('-');
+    addToQueue({ type: 'CREATE_BREW', data: { ...data, clientBrewId } });
+    return { queued: true };
+  }
   const res = await fetch(`${API_URL}/api/brews`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -97,7 +110,7 @@ function BrewPageContent() {
   const [servings, setServings] = useState(1);
   const [gramsPerServing, setGramsPerServing] = useState(15);
   const [hasInitializedServings, setHasInitializedServings] = useState(false);
-  const [brewingState, setBrewingState] = useState<{ gif: string; brewId?: string; action: 'rate' | 'log' } | null>(null);
+  const [brewingState, setBrewingState] = useState<{ gif: string; brewId?: string; action: 'rate' | 'log'; queued?: boolean } | null>(null);
 
   // Reset initialization when bag or method changes
   React.useEffect(() => {
@@ -160,13 +173,12 @@ function BrewPageContent() {
     );
   }
 
-  const { bag, method, recipe, currentGrinderSetting, scaledRecipe } = data;
-  const targetSetting = recipe?.grinderTarget || scaledRecipe.grindSize || 20;
+  const { bag, method, currentGrinderSetting, scaledRecipe } = data;
+  const targetSetting = scaledRecipe.grindSize ?? 20;
 
-  // Set default servings based on method (1 for v60/moka, 2 for others)
-  // and set gramsPerServing from scaled recipe
+  // Initialize the controls from the API recipe and saved preferences.
   if (!hasInitializedServings && method) {
-    const defaultServings = ['v60', 'moka'].includes(method.name) ? 1 : 2;
+    const defaultServings = scaledRecipe.servings;
     if (servings !== defaultServings) {
       setServings(defaultServings);
     }
@@ -186,7 +198,6 @@ function BrewPageContent() {
   const availableGrams: number | null | undefined = data?.availableGrams;
   const sourceDaysOffRoast: number | null | undefined = data?.sourceDaysOffRoast;
   const overdrawn =
-    fromFrozen &&
     availableGrams !== null &&
     availableGrams !== undefined &&
     dose > availableGrams;
@@ -209,7 +220,8 @@ function BrewPageContent() {
     const gif = getRandomGif();
     brewMutation.mutate(brewData, {
       onSuccess: (brew) => {
-        setBrewingState({ gif, brewId: brew.id, action: 'rate' });
+        queryClient.invalidateQueries();
+        setBrewingState({ gif, brewId: brew.id, action: 'rate', queued: brew.queued });
       },
     });
   };
@@ -218,9 +230,9 @@ function BrewPageContent() {
     setLastAction('log');
     const gif = getRandomGif();
     brewMutation.mutate(brewData, {
-      onSuccess: () => {
+      onSuccess: (brew) => {
         queryClient.invalidateQueries();
-        setBrewingState({ gif, action: 'log' });
+        setBrewingState({ gif, action: 'log', queued: brew.queued });
       },
     });
   };
@@ -240,6 +252,11 @@ function BrewPageContent() {
         onClick={handleBrewingScreenTap}
         className="min-h-screen bg-gradient-to-b from-coffee-900 via-coffee-800 to-coffee-900 flex flex-col items-center justify-center cursor-pointer select-none"
       >
+        {brewingState.queued && (
+          <p className="mx-4 mb-4 text-white" role="status">
+            Brew queued on this device. Rate it from history after it syncs.
+          </p>
+        )}
         <div className="animate-scale-in flex flex-col items-center px-6 max-w-sm">
           <div className="w-64 h-64 sm:w-72 sm:h-72 rounded-3xl overflow-hidden shadow-2xl shadow-black/40 mb-8">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -326,6 +343,12 @@ function BrewPageContent() {
               </p>
             )}
           </div>
+        )}
+
+        {!fromFrozen && overdrawn && (
+          <p className="card mb-3 text-sm text-red-600" role="alert">
+            This recipe needs {dose}g but only {availableGrams}g is left in the tube. Reduce the dose.
+          </p>
         )}
 
         {/* Grinder Card */}

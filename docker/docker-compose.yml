@@ -12,6 +12,7 @@ services:
     environment:
       - DATABASE_URL=file:/app/data/kissa.db
       - NODE_ENV=production
+      - TZ=Asia/Jerusalem
       - PORT=3001
       - HOST=0.0.0.0
     restart: unless-stopped

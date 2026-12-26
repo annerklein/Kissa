@@ -50,7 +50,7 @@ export function FrozenBagCard({
 
   // Brewing from frozen needs frozen coffee and a recipe to brew it with. Gram
   // tracking is not required — without it there is simply nothing to decrement.
-  const hasFrozenCoffee = (bag.frozenGrams ?? 0) > 0 || !!bag.frozenAt;
+  const hasFrozenCoffee = pools.tracksGrams ? (bag.frozenGrams ?? 0) > 0 : !!bag.frozenAt;
   const hasAnyRecipe = (bag.bean.recipes?.length ?? 0) > 0;
   const canBrewFromFrozen = !!onBrewFromFrozen && hasFrozenCoffee && hasAnyRecipe;
 
@@ -61,21 +61,8 @@ export function FrozenBagCard({
     .filter(Boolean)
     .join(' · ');
 
-  // The whole card is the target, matching how bags in the rotation behave.
-  // Previously only the inner buttons were pressable, so tapping the bag itself
-  // did nothing — and on a bag without gram tracking no button was rendered at
-  // all, leaving no way in.
-  const Wrapper = canBrewFromFrozen ? 'button' : 'div';
-
   return (
-    <Wrapper
-      {...(canBrewFromFrozen
-        ? {
-            type: 'button' as const,
-            onClick: () => onBrewFromFrozen!(bag.id),
-            'aria-label': `Brew ${bag.bean.name} from frozen`,
-          }
-        : {})}
+    <div
       className={`w-full text-left p-3 bg-cyan-50/50 border border-cyan-100 rounded-xl ${
         canBrewFromFrozen ? 'hover:bg-cyan-50 hover:border-cyan-200 transition-colors' : ''
       }`}
@@ -106,13 +93,9 @@ export function FrozenBagCard({
           )}
         </div>
 
-        {/* Thaw — nested inside a pressable card, so stop the click bubbling */}
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onUnfreeze(bag.id);
-          }}
+          onClick={() => onUnfreeze(bag.id)}
           disabled={isUnfreezing}
           className="px-3 py-1.5 text-xs font-semibold text-cyan-700 bg-cyan-100 hover:bg-cyan-200 rounded-lg transition-colors disabled:opacity-50 flex-shrink-0"
         >
@@ -122,7 +105,10 @@ export function FrozenBagCard({
 
       {canBrewFromFrozen ? (
         <div className="mt-2 pt-2 border-t border-cyan-100 flex justify-end">
-          <span className="text-xs font-semibold text-cyan-700">❄ Brew from frozen →</span>
+          <button type="button" onClick={() => onBrewFromFrozen?.(bag.id)}
+            className="py-2 px-3 text-xs font-semibold text-cyan-700">
+            ❄ Brew from frozen →
+          </button>
         </div>
       ) : (
         !hasAnyRecipe && (
@@ -131,6 +117,6 @@ export function FrozenBagCard({
           </p>
         )
       )}
-    </Wrapper>
+    </div>
   );
 }

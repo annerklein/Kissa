@@ -49,27 +49,11 @@ export function removeFromQueue(id: string) {
   saveQueue(newQueue);
 }
 
-// Increment retry count
-export function incrementRetry(id: string) {
-  const queue = getQueue();
-  const op = queue.find((op) => op.id === id);
-  if (op) {
-    op.retries += 1;
-  }
-  saveQueue(queue);
-}
-
-// Clear entire queue
-export function clearQueue() {
-  if (typeof window === 'undefined') return;
-  localStorage.removeItem(QUEUE_KEY);
-}
-
 // Process a single operation
 async function processOperation(
   op: QueuedOperation,
   apiUrl: string
-): Promise<boolean> {
+): Promise<'synced' | 'retry' | 'rejected'> {
   try {
     let endpoint = '';
     let method = 'POST';
@@ -92,7 +76,7 @@ async function processOperation(
         endpoint = '/api/grinder/apply';
         break;
       default:
-        return false;
+        return 'rejected';
     }
 
     const res = await fetch(`${apiUrl}${endpoint}`, {
@@ -101,56 +85,33 @@ async function processOperation(
       body: JSON.stringify(body),
     });
 
-    return res.ok;
+    if (res.ok) return 'synced';
+    return res.status >= 400 && res.status < 500 && res.status !== 429 ? 'rejected' : 'retry';
   } catch {
-    return false;
+    return 'retry';
   }
 }
 
-// Process all queued operations
-export async function processQueue(apiUrl: string): Promise<{
-  processed: number;
-  failed: number;
-}> {
-  const queue = getQueue();
-  let processed = 0;
-  let failed = 0;
+let syncing = false;
 
-  for (const op of queue) {
-    const success = await processOperation(op, apiUrl);
-    if (success) {
-      removeFromQueue(op.id);
-      processed += 1;
-    } else {
-      incrementRetry(op.id);
-      // Remove if too many retries
-      if (op.retries >= 5) {
-        removeFromQueue(op.id);
+export async function processQueue(apiUrl: string) {
+  if (syncing) return;
+  syncing = true;
+  try {
+    for (const op of getQueue()) {
+      if (op.retries < 0) continue;
+      const result = await processOperation(op, apiUrl);
+      if (result === 'synced') removeFromQueue(op.id);
+      if (result === 'retry') return;
+      if (result === 'rejected') {
+        saveQueue(getQueue().map((item) => item.id === op.id ? { ...item, retries: -1 } : item));
       }
-      failed += 1;
     }
+  } finally {
+    syncing = false;
   }
-
-  return { processed, failed };
 }
 
-// Check if there are pending operations
 export function hasPendingOperations(): boolean {
-  return getQueue().length > 0;
-}
-
-// Hook to process queue when coming back online
-export function setupOnlineListener(apiUrl: string) {
-  if (typeof window === 'undefined') return;
-
-  const handleOnline = async () => {
-    if (hasPendingOperations()) {
-      console.log('Back online, processing queued operations...');
-      const result = await processQueue(apiUrl);
-      console.log(`Processed ${result.processed}, failed ${result.failed}`);
-    }
-  };
-
-  window.addEventListener('online', handleOnline);
-  return () => window.removeEventListener('online', handleOnline);
+  return getQueue().some((op) => op.retries >= 0);
 }

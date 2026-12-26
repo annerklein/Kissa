@@ -102,7 +102,7 @@ export async function analyticsRoutes(server: FastifyInstance) {
             ...bean,
             bags: undefined, // Don't include full bags
           },
-          brewCount: scores.length,
+          brewCount: bean.bags.reduce((total, bag) => total + bag.brewLogs.length, 0),
           avgScore: scores.length > 0
             ? scores.reduce((a, b) => a + b, 0) / scores.length
             : null,
@@ -143,7 +143,7 @@ export async function analyticsRoutes(server: FastifyInstance) {
         break;
       }
       case '30d': {
-        cutoffDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+        cutoffDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
         break;
       }
       default:
@@ -233,14 +233,16 @@ export async function analyticsRoutes(server: FastifyInstance) {
     methodBreakdown.sort((a, b) => b.brewCount - a.brewCount);
 
     // --- Top Beans ---
-    const beanMap = new Map<string, { name: string; roasterName: string; scores: number[] }>();
+    const beanMap = new Map<string, { name: string; roasterName: string; count: number; scores: number[] }>();
     for (const brew of brews) {
       const beanId = brew.bag.beanId;
       const current = beanMap.get(beanId) || {
         name: brew.bag.bean.name,
         roasterName: brew.bag.bean.roaster?.name || 'Unknown',
         scores: [],
+        count: 0,
       };
+      current.count++;
       if (brew.computedScore !== null && brew.computedScore > 0) {
         current.scores.push(brew.computedScore);
       }
@@ -252,7 +254,7 @@ export async function analyticsRoutes(server: FastifyInstance) {
         beanId,
         beanName: data.name,
         roasterName: data.roasterName,
-        brewCount: data.scores.length,
+        brewCount: data.count,
         avgScore: data.scores.reduce((a, b) => a + b, 0) / data.scores.length,
       }))
       .sort((a, b) => b.avgScore - a.avgScore)
@@ -317,7 +319,7 @@ export async function analyticsRoutes(server: FastifyInstance) {
       // Group by day for last 30 days
       const dayMap = new Map<string, { count: number; scores: number[] }>();
       for (let i = 29; i >= 0; i--) {
-        const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
         const key = `${d.getMonth() + 1}/${d.getDate()}`;
         dayMap.set(key, { count: 0, scores: [] });
       }
@@ -501,7 +503,7 @@ export async function analyticsRoutes(server: FastifyInstance) {
           ...bean,
           bags: undefined,
         },
-        brewCount: scores.length,
+        brewCount: bean.bags.reduce((total, bag) => total + bag.brewLogs.length, 0),
         avgScore: scores.length > 0
           ? scores.reduce((a, b) => a + b, 0) / scores.length
           : null,

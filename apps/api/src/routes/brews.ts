@@ -6,13 +6,13 @@ import {
   computeSmartScore,
   ambientDaysOffRoast,
   frozenDaysOffRoast,
-  consumeFrozen,
   describeBagPools,
-  type FreezeOutcome,
 } from '@kissa/shared';
 import type { SuggestionAdjustment } from '@kissa/shared';
 import { generateSuggestion } from '../recommendation/engine.js';
 import { toFreezeState, toBagUpdate } from './bags.js';
+import { writeTransaction } from '../db/write.js';
+import { deductDose, restoreDose, InventoryConflict } from './brew-inventory.js';
 
 /** Keep a computed recipe value inside the range the schemas accept. */
 function clamp(value: number, min: number, max: number): number {
@@ -102,6 +102,7 @@ export async function brewsRoutes(server: FastifyInstance) {
     // top of the bean's recipe for exactly this brew. POST /api/brews clears it.
     let pendingAdjustment: SuggestionAdjustment | null = null;
     let pendingGrindDelta = 0;
+    let pendingRatio: number | undefined;
     if (recipeRecord?.pendingAdjustment) {
       try {
         pendingAdjustment = JSON.parse(recipeRecord.pendingAdjustment);
@@ -117,7 +118,7 @@ export async function brewsRoutes(server: FastifyInstance) {
             recipe.waterTemp = clamp(pendingAdjustment.targetC, 80, 100);
             break;
           case 'ratio':
-            recipe.ratio = pendingAdjustment.target;
+            pendingRatio = pendingAdjustment.target;
             break;
         }
       }
@@ -125,7 +126,7 @@ export async function brewsRoutes(server: FastifyInstance) {
 
     // Calculate scaled recipe
     const defaultServings = settings?.defaultServings || 2;
-    const defaultGramsPerServing = recipe.dose || settings?.gramsPerServing || 15;
+    const defaultGramsPerServing = recipeOverrides.dose ?? settings?.gramsPerServing ?? recipe.dose ?? 15;
     const dose = defaultServings * defaultGramsPerServing;
     
     // Use recipe ratio if water scaling is enabled, otherwise calculate it if water/dose provided
@@ -135,10 +136,10 @@ export async function brewsRoutes(server: FastifyInstance) {
     if (scalingRules.scalesWater) {
       // If the recipe overrides explicitly specify a water amount, derive ratio from water/dose.
       // This takes priority over the method's default ratio since the user set an exact water value.
-      if (recipeOverrides.water && recipe.dose) {
-        ratio = recipeOverrides.water / recipe.dose;
+      if (recipeOverrides.water && defaultGramsPerServing) {
+        ratio = recipeOverrides.water / defaultGramsPerServing;
       }
-      ratio = ratio || 16;
+      ratio = pendingRatio ?? ratio ?? 16;
       water = dose * ratio;
     } else {
       ratio = undefined;
@@ -146,6 +147,7 @@ export async function brewsRoutes(server: FastifyInstance) {
     }
 
     const pools = describeBagPools(toFreezeState(bag));
+    const pourTotal = steps.reduce((sum: number, step: { waterRatio?: number }) => sum + (step.waterRatio ?? 0), 0);
 
     return {
       bag,
@@ -156,7 +158,7 @@ export async function brewsRoutes(server: FastifyInstance) {
         steps,
       },
       recipe: recipeRecord,
-      currentGrinderSetting: grinder?.currentSetting || 20,
+      currentGrinderSetting: grinder?.currentSetting ?? 20,
       pendingAdjustment,
       pools,
       // Which pool this brew will draw from, how old that coffee is, and how
@@ -171,6 +173,9 @@ export async function brewsRoutes(server: FastifyInstance) {
         dose,
         water,
         ratio,
+        servings: defaultServings,
+        extractionTime: recipe.extractionTime,
+        steepTime: recipe.steepTime,
         gramsPerServing: defaultGramsPerServing,
         grindSize: clamp(
           (recipeRecord?.grinderTarget || recipe.grindSize || 20) + pendingGrindDelta,
@@ -180,7 +185,7 @@ export async function brewsRoutes(server: FastifyInstance) {
         waterTemp: recipe.waterTemp,
         steps: steps.map((step: { waterRatio?: number; [key: string]: unknown }) => ({
           ...step,
-          waterAmount: step.waterRatio && ratio ? (step.waterRatio / ratio) * (water || 0) : undefined,
+          waterAmount: step.waterRatio && pourTotal && water ? (step.waterRatio / pourTotal) * water : undefined,
         })),
       },
     };
@@ -225,139 +230,117 @@ export async function brewsRoutes(server: FastifyInstance) {
       });
     }
 
-    const { parameters, fromFrozen, ...rest } = body.data;
+    const { parameters, fromFrozen, clientBrewId, ...rest } = body.data;
 
-    // Resolve the bag first: brewing from frozen can be refused, and nothing
-    // should be written (grinder moved, grams deducted) if it is going to be.
-    const bag = await prisma.bag.findUnique({ where: { id: rest.bagId } });
-    if (!bag) {
-      return reply.status(404).send({ error: 'NotFound', message: 'Bag not found' });
-    }
+    try {
+      const brew = await writeTransaction(async (tx) => {
+        if (clientBrewId) {
+          const existing = await tx.brewLog.findUnique({ where: { id: clientBrewId } });
+          if (existing) return existing;
+        }
+        const bag = await tx.bag.findUnique({ where: { id: rest.bagId } });
+        const method = await tx.method.findUnique({ where: { id: rest.methodId } });
+        if (!bag || !method) return null;
 
-    // Brewing from frozen takes the dose out of the freezer and leaves the rest
-    // of the frozen pool paused at the same instant.
-    let frozenOutcome: FreezeOutcome | null = null;
-    if (fromFrozen) {
-      const state = toFreezeState(bag);
-      const dose = parameters?.dose;
-      // A dose is only needed when there are grams to take it out of. A bag
-      // without gram tracking can still be brewed from frozen; there is simply
-      // nothing to decrement.
-      if (!dose && describeBagPools(state).tracksGrams) {
-        return reply.status(400).send({
-          error: 'ValidationError',
-          message: 'A dose is required when brewing from frozen, so it can be taken out of the freezer.',
+        if (fromFrozen && !parameters?.dose && describeBagPools(toFreezeState(bag)).tracksGrams) {
+          return { missingDose: true } as const;
+        }
+        const state = toFreezeState(bag);
+        const deduction = deductDose(state, parameters?.dose, !!fromFrozen);
+        if (deduction.grams) {
+          await tx.bag.update({ where: { id: bag.id }, data: toBagUpdate(deduction.state) });
+        }
+        if (parameters?.grindSize) {
+          const grinder = await tx.grinderState.findFirst();
+          if (grinder) {
+            await tx.grinderState.update({
+              where: { id: grinder.id }, data: { currentSetting: parameters.grindSize },
+            });
+          } else {
+            await tx.grinderState.create({
+              data: { id: 'default', currentSetting: parameters.grindSize },
+            });
+          }
+        }
+        await tx.beanMethodRecipe.updateMany({
+          where: { beanId: bag.beanId, methodId: method.id, pendingAdjustment: { not: null } },
+          data: { pendingAdjustment: null },
         });
-      }
-      frozenOutcome = consumeFrozen(state, { grams: dose ?? 0 });
-      if (!frozenOutcome.ok) {
-        return reply.status(409).send({ error: 'InvalidTransition', message: frozenOutcome.error });
-      }
-    }
-
-    // Update grinder setting to match the recipe's grind size
-    if (parameters?.grindSize) {
-      let grinder = await prisma.grinderState.findFirst();
-      if (grinder) {
-        await prisma.grinderState.update({
-          where: { id: grinder.id },
-          data: { currentSetting: parameters.grindSize },
-        });
-      } else {
-        await prisma.grinderState.create({
+        return tx.brewLog.create({
           data: {
-            id: 'default',
-            grinderModel: 'Comandante C40',
-            currentSetting: parameters.grindSize,
+            ...rest,
+            id: clientBrewId,
+            parameters: parameters ? JSON.stringify(parameters) : null,
+            daysOffRoast: fromFrozen ? frozenDaysOffRoast(state) : ambientDaysOffRoast(state),
+            brewedFromFrozen: !!fromFrozen,
+            inventoryGrams: deduction.grams,
           },
+          include: { bag: { include: { bean: { include: { roaster: true } } } }, method: true },
         });
-      }
-    }
-
-    // Effective days off roast for the coffee actually brewed, from whichever
-    // pool it came out of. Recorded now because it can only be computed
-    // correctly at brew time — see the backfill note in maintenance/backfill.ts.
-    let daysOffRoast: number | null = null;
-
-    if (frozenOutcome?.ok) {
-      // Age of the coffee in the freezer, which is paused, not today's age.
-      daysOffRoast = frozenDaysOffRoast(toFreezeState(bag));
-      await prisma.bag.update({
-        where: { id: rest.bagId },
-        data: toBagUpdate(frozenOutcome.state),
       });
-    } else {
-      // Deduct the dose from the tube if this bag tracks grams.
-      if (parameters?.dose && bag.remainingGrams !== null && bag.remainingGrams !== undefined) {
-        const newRemaining = Math.max(0, bag.remainingGrams - Math.round(parameters.dose));
-        await prisma.bag.update({
-          where: { id: rest.bagId },
-          data: { remainingGrams: newRemaining },
-        });
+      if (brew && 'missingDose' in brew) {
+        return reply.code(400).send({ error: 'ValidationError', message: 'A dose is required when brewing from tracked frozen stock.' });
       }
-      daysOffRoast = ambientDaysOffRoast(toFreezeState(bag));
+      return brew ?? reply.code(404).send({ error: 'NotFound', message: 'Bag or method not found' });
+    } catch (error) {
+      if (!(error instanceof InventoryConflict)) throw error;
+      return reply.code(409).send({ error: 'InvalidTransition', message: error.message });
     }
-
-    // A one-shot adjustment is spent as soon as the brew it was meant for is
-    // logged, so it never silently affects a second brew.
-    if (bag) {
-      await prisma.beanMethodRecipe.updateMany({
-        where: { beanId: bag.beanId, methodId: rest.methodId, pendingAdjustment: { not: null } },
-        data: { pendingAdjustment: null },
-      });
-    }
-
-    const brew = await prisma.brewLog.create({
-      data: {
-        ...rest,
-        parameters: parameters ? JSON.stringify(parameters) : null,
-        daysOffRoast,
-        brewedFromFrozen: !!fromFrozen,
-      },
-      include: {
-        bag: {
-          include: {
-            bean: {
-              include: { roaster: true },
-            },
-          },
-        },
-        method: true,
-      },
-    });
-
-    return brew;
   });
 
   // PATCH /api/brews/:id
   server.patch('/brews/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const body = BrewLogCreateSchema.partial().safeParse(request.body);
-
-    if (!body.success) {
-      return reply.status(400).send({
-        error: 'ValidationError',
-        message: body.error.message,
-      });
+    const parsed = BrewLogCreateSchema.omit({ clientBrewId: true }).partial().safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'ValidationError', message: parsed.error.message });
     }
 
-    const { parameters, ...rest } = body.data;
-
     try {
-      const brew = await prisma.brewLog.update({
-        where: { id },
-        data: {
-          ...rest,
-          ...(parameters && { parameters: JSON.stringify(parameters) }),
-        },
+      const updated = await writeTransaction(async (tx) => {
+        const brew = await tx.brewLog.findUnique({ where: { id }, include: { bag: true } });
+        if (!brew) return null;
+        const { parameters, fromFrozen, ...changes } = parsed.data;
+        const oldParams = brew.parameters ? JSON.parse(brew.parameters) : {};
+        const newParams = { ...oldParams, ...parameters };
+        const frozen = fromFrozen ?? brew.brewedFromFrozen;
+        const bagId = changes.bagId ?? brew.bagId;
+        const sourceChanged = bagId !== brew.bagId || frozen !== brew.brewedFromFrozen;
+        let inventoryGrams = brew.inventoryGrams;
+        let daysOffRoast = changes.daysOffRoast === undefined ? brew.daysOffRoast : changes.daysOffRoast;
+        // Historical rows do not record how much was actually deducted.
+        if (inventoryGrams !== null && (sourceChanged || newParams.dose !== oldParams.dose)) {
+          const restored = restoreDose(brew.bag, brew);
+          if (bagId !== brew.bagId && inventoryGrams) {
+            await tx.bag.update({ where: { id: brew.bagId }, data: toBagUpdate(restored) });
+          }
+          const target = bagId === brew.bagId
+            ? brew.bag
+            : await tx.bag.findUnique({ where: { id: bagId } });
+          if (!target) throw new InventoryConflict('The selected bag no longer exists.');
+          const state = bagId === brew.bagId ? restored : toFreezeState(target);
+          const deduction = deductDose(state, newParams.dose, frozen);
+          inventoryGrams = deduction.grams;
+          if (sourceChanged) {
+            daysOffRoast = frozen ? frozenDaysOffRoast(state) : ambientDaysOffRoast(state);
+          }
+          await tx.bag.update({ where: { id: bagId }, data: toBagUpdate(deduction.state) });
+        }
+        if (changes.methodId && !await tx.method.findUnique({ where: { id: changes.methodId } })) {
+          throw new InventoryConflict('The selected method no longer exists.');
+        }
+        return tx.brewLog.update({
+          where: { id },
+          data: {
+            ...changes, brewedFromFrozen: frozen, inventoryGrams, daysOffRoast,
+            ...(parameters && { parameters: JSON.stringify(newParams) }),
+          },
+        });
       });
-
-      return brew;
-    } catch {
-      return reply.status(404).send({
-        error: 'NotFound',
-        message: 'Brew not found',
-      });
+      return updated ?? reply.code(404).send({ error: 'NotFound', message: 'Brew not found' });
+    } catch (error) {
+      if (!(error instanceof InventoryConflict)) throw error;
+      return reply.code(409).send({ error: 'InvalidTransition', message: error.message });
     }
   });
 
@@ -425,6 +408,7 @@ export async function brewsRoutes(server: FastifyInstance) {
         notes: body.data.notes,
         computedScore,
         suggestionShown: JSON.stringify(suggestion),
+        suggestionAccepted: null,
       },
     });
 
@@ -447,130 +431,134 @@ export async function brewsRoutes(server: FastifyInstance) {
       });
     }
 
-    const brew = await prisma.brewLog.findUnique({
-      where: { id },
-      include: {
-        method: true,
-        bag: { include: { bean: true } },
-      },
-    });
-
-    if (!brew || !brew.suggestionShown) {
-      return reply.status(404).send({
-        error: 'NotFound',
-        message: 'Brew or suggestion not found',
+    return writeTransaction(async (tx) => {
+      const brew = await tx.brewLog.findUnique({
+        where: { id },
+        include: {
+          method: true,
+          bag: { include: { bean: true } },
+        },
       });
-    }
 
-    // Mark suggestion as accepted
-    await prisma.brewLog.update({
-      where: { id },
-      data: { suggestionAccepted: true },
-    });
+      if (!brew || !brew.suggestionShown) {
+        return reply.status(404).send({
+          error: 'NotFound',
+          message: 'Brew or suggestion not found',
+        });
+      }
 
-    const suggestion = JSON.parse(brew.suggestionShown);
-    const adjustment: SuggestionAdjustment | undefined = suggestion.primary?.adjustment;
+      const suggestion = JSON.parse(brew.suggestionShown);
+      const adjustment: SuggestionAdjustment | undefined = suggestion.primary?.adjustment;
 
-    // Technique advice ("remove from heat earlier", "keep current settings")
-    // has nothing to store. Say so rather than reporting a successful apply.
-    if (!adjustment) {
-      return {
-        success: true,
-        applied: false,
-        appliedTo: applyTo,
-        reason:
-          'This suggestion is a technique change, so there is nothing to save on the recipe.',
-      };
-    }
+      // Technique advice ("remove from heat earlier", "keep current settings")
+      // has nothing to store. Say so rather than reporting a successful apply.
+      if (!adjustment) {
+        return {
+          success: true,
+          applied: false,
+          appliedTo: applyTo,
+          reason:
+            'This suggestion is a technique change, so there is nothing to save on the recipe.',
+        };
+      }
 
-    if (applyTo === 'next') {
-      // One-shot: consumed by the next brew of this bean+method.
-      const recipe = await prisma.beanMethodRecipe.upsert({
+      if (applyTo === 'next') {
+        // One-shot: consumed by the next brew of this bean+method.
+        const recipe = await tx.beanMethodRecipe.upsert({
+          where: {
+            beanId_methodId: { beanId: brew.bag.beanId, methodId: brew.methodId },
+          },
+          update: { pendingAdjustment: JSON.stringify(adjustment) },
+          create: {
+            beanId: brew.bag.beanId,
+            methodId: brew.methodId,
+            pendingAdjustment: JSON.stringify(adjustment),
+          },
+        });
+
+        await tx.brewLog.update({ where: { id }, data: { suggestionAccepted: true } });
+        return { success: true, applied: true, appliedTo: 'next', adjustment, recipe };
+      }
+
+      // applyTo === 'bag': fold the change into the bean's persistent recipe.
+      const brewParams = brew.parameters ? JSON.parse(brew.parameters) : {};
+      const existing = await tx.beanMethodRecipe.findUnique({
         where: {
           beanId_methodId: { beanId: brew.bag.beanId, methodId: brew.methodId },
         },
-        update: { pendingAdjustment: JSON.stringify(adjustment) },
+      });
+
+      const overrides: Record<string, unknown> = existing?.recipeOverrides
+        ? JSON.parse(existing.recipeOverrides)
+        : {};
+      let grinderTarget = existing?.grinderTarget ?? null;
+
+      switch (adjustment.kind) {
+        case 'grindClicks': {
+          // Fall back to the grind actually used for this brew when the bean has
+          // no dialled-in target yet, so accepting a suggestion on a fresh bean
+          // stores something instead of silently doing nothing.
+          const base = grinderTarget ?? brewParams.grindSize ?? null;
+          if (base === null) {
+            return {
+              success: true,
+              applied: false,
+              appliedTo: 'bag',
+              reason:
+                'No grinder setting is recorded for this bean and method yet, so there is no baseline to adjust.',
+            };
+          }
+          grinderTarget = clamp(base + adjustment.delta, 1, 99);
+          break;
+        }
+        case 'waterTemp':
+          // BrewParametersSchema only accepts 80-100°C.
+          overrides.waterTemp = clamp(adjustment.targetC, 80, 100);
+          break;
+        case 'ratio':
+          delete overrides.water;
+          overrides.ratio = adjustment.target;
+          break;
+      }
+
+      const recipe = await tx.beanMethodRecipe.upsert({
+        where: {
+          beanId_methodId: { beanId: brew.bag.beanId, methodId: brew.methodId },
+        },
+        update: {
+          grinderTarget,
+          recipeOverrides: JSON.stringify(overrides),
+        },
         create: {
           beanId: brew.bag.beanId,
           methodId: brew.methodId,
-          pendingAdjustment: JSON.stringify(adjustment),
+          grinderTarget,
+          recipeOverrides: JSON.stringify(overrides),
         },
       });
 
-      return { success: true, applied: true, appliedTo: 'next', adjustment, recipe };
-    }
-
-    // applyTo === 'bag': fold the change into the bean's persistent recipe.
-    const brewParams = brew.parameters ? JSON.parse(brew.parameters) : {};
-    const existing = await prisma.beanMethodRecipe.findUnique({
-      where: {
-        beanId_methodId: { beanId: brew.bag.beanId, methodId: brew.methodId },
-      },
+      await tx.brewLog.update({ where: { id }, data: { suggestionAccepted: true } });
+      return { success: true, applied: true, appliedTo: 'bag', adjustment, recipe };
     });
-
-    const overrides: Record<string, unknown> = existing?.recipeOverrides
-      ? JSON.parse(existing.recipeOverrides)
-      : {};
-    let grinderTarget = existing?.grinderTarget ?? null;
-
-    switch (adjustment.kind) {
-      case 'grindClicks': {
-        // Fall back to the grind actually used for this brew when the bean has
-        // no dialled-in target yet, so accepting a suggestion on a fresh bean
-        // stores something instead of silently doing nothing.
-        const base = grinderTarget ?? brewParams.grindSize ?? null;
-        if (base === null) {
-          return {
-            success: true,
-            applied: false,
-            appliedTo: 'bag',
-            reason:
-              'No grinder setting is recorded for this bean and method yet, so there is no baseline to adjust.',
-          };
-        }
-        grinderTarget = clamp(base + adjustment.delta, 1, 99);
-        break;
-      }
-      case 'waterTemp':
-        // BrewParametersSchema only accepts 80-100°C.
-        overrides.waterTemp = clamp(adjustment.targetC, 80, 100);
-        break;
-      case 'ratio':
-        overrides.ratio = adjustment.target;
-        break;
-    }
-
-    const recipe = await prisma.beanMethodRecipe.upsert({
-      where: {
-        beanId_methodId: { beanId: brew.bag.beanId, methodId: brew.methodId },
-      },
-      update: {
-        grinderTarget,
-        recipeOverrides: JSON.stringify(overrides),
-      },
-      create: {
-        beanId: brew.bag.beanId,
-        methodId: brew.methodId,
-        grinderTarget,
-        recipeOverrides: JSON.stringify(overrides),
-      },
-    });
-
-    return { success: true, applied: true, appliedTo: 'bag', adjustment, recipe };
   });
 
   // DELETE /api/brews/:id
   server.delete('/brews/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
 
-    try {
-      await prisma.brewLog.delete({ where: { id } });
-      return { success: true };
-    } catch {
-      return reply.status(404).send({
-        error: 'NotFound',
-        message: 'Brew not found',
-      });
-    }
+    const deleted = await writeTransaction(async (tx) => {
+      const brew = await tx.brewLog.findUnique({ where: { id }, include: { bag: true } });
+      if (!brew) return false;
+      if (brew.inventoryGrams) {
+        await tx.bag.update({
+          where: { id: brew.bagId }, data: toBagUpdate(restoreDose(brew.bag, brew)),
+        });
+      }
+      await tx.brewLog.delete({ where: { id } });
+      return true;
+    });
+    return deleted
+      ? { success: true }
+      : reply.code(404).send({ error: 'NotFound', message: 'Brew not found' });
   });
 }

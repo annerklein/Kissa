@@ -127,6 +127,11 @@ export const beansApi = {
     }),
   delete: (id: string) =>
     fetchApi<void>(API_ENDPOINTS.bean(id), { method: 'DELETE' }),
+  updateRecipe: (beanId: string, methodId: string, data: BagMethodTargetUpdate) =>
+    fetchApi<void>(API_ENDPOINTS.beanRecipe(beanId, methodId), {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
   addBag: (beanId: string, data: Omit<BagCreate, 'beanId'>) =>
     fetchApi<Bag>(API_ENDPOINTS.beanBags(beanId), {
       method: 'POST',
@@ -148,11 +153,12 @@ export const bagsApi = {
     }),
   delete: (id: string) =>
     fetchApi<void>(API_ENDPOINTS.bag(id), { method: 'DELETE' }),
-  updateTarget: (bagId: string, methodId: string, data: BagMethodTargetUpdate) =>
-    fetchApi<void>(API_ENDPOINTS.bagTarget(bagId, methodId), {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-    }),
+
+  updateTarget: async (bagId: string, methodId: string, data: BagMethodTargetUpdate) => {
+    const bag = await fetchApi<Bag>(API_ENDPOINTS.bag(bagId));
+    if (!bag.success || !bag.data) return { ...bag, data: undefined };
+    return beansApi.updateRecipe(bag.data.beanId, methodId, data);
+  },
   getAvailable: (methodId?: string) =>
     fetchApi<AvailableBeansResponse>(
       `${API_ENDPOINTS.availableBeans}${methodId ? `?methodId=${methodId}` : ''}`
@@ -198,8 +204,8 @@ export const brewsApi = {
       method: 'POST',
       body: JSON.stringify({ applyTo }),
     }),
-  getBrewScreen: (bagId: string, methodId: string) =>
-    fetchApi<BrewScreenData>(`${API_ENDPOINTS.brews}/screen?bagId=${bagId}&methodId=${methodId}`),
+  getBrewScreen: (bagId: string, methodId: string, fromFrozen = false) =>
+    fetchApi<BrewScreenData>(`${API_ENDPOINTS.brews}/screen?bagId=${bagId}&methodId=${methodId}${fromFrozen ? '&fromFrozen=1' : ''}`),
 };
 
 // ============================================

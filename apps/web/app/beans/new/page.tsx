@@ -107,10 +107,10 @@ export default function NewBeanPage() {
       if (!roasterId && newRoasterName) {
         const newRoaster = await createRoaster(newRoasterName);
         finalRoasterId = newRoaster.id;
+        setRoasterId(finalRoasterId);
       }
 
-      // Create bean
-      const bean = await createBean({
+      return createBean({
         roasterId: finalRoasterId,
         name,
         originCountry: originCountry || undefined,
@@ -118,42 +118,15 @@ export default function NewBeanPage() {
         process: process || undefined,
         varietal: varietal || undefined,
         roastLevel,
-        tastingNotesExpected: tastingNotes
-          ? tastingNotes.split(',').map((n) => n.trim())
-          : undefined,
+        tastingNotesExpected: tastingNotes.split(',').map((note) => note.trim()).filter(Boolean),
+        recipes: methodRecipes.map(({ methodId, grinderTarget, ...recipeOverrides }) => ({
+          methodId, grinderTarget, recipeOverrides,
+        })),
+        bag: roastDate ? {
+          roastDate: new Date(roastDate),
+          bagSizeGrams: Number.parseInt(bagGrams, 10) || undefined,
+        } : undefined,
       });
-
-      // Add recipes to bean
-      for (const recipe of methodRecipes) {
-        const { methodId, grinderTarget, ...recipeOverrides } = recipe;
-        await fetch(`${API_URL}/api/beans/${bean.id}/recipes/${methodId}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            grinderTarget,
-            recipeOverrides: Object.keys(recipeOverrides).length > 0 ? recipeOverrides : undefined,
-          }),
-        });
-      }
-
-      // Add bag
-      if (roastDate) {
-        await fetch(`${API_URL}/api/beans/${bean.id}/bags`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            roastDate: new Date(roastDate),
-            isAvailable: true,
-            // Without this the first bag has no size, so remainingGrams stays
-            // null and the "Xg left" indicator never appears for the bean.
-            ...(bagGrams && parseInt(bagGrams) > 0
-              ? { bagSizeGrams: parseInt(bagGrams) }
-              : {}),
-          }),
-        });
-      }
-
-      return bean;
     },
     onSuccess: (bean) => {
       queryClient.invalidateQueries({ queryKey: ['beans'] });
@@ -181,6 +154,9 @@ export default function NewBeanPage() {
         <h1 className="text-2xl font-bold text-coffee-900">Add New Bean</h1>
       </header>
 
+      {createMutation.isError && (
+        <p role="alert" className="mb-3 text-red-600">{createMutation.error.message}</p>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();

@@ -177,6 +177,7 @@ model BrewLog {
   // True when the dose was taken straight out of the freezer rather than from
   // the tube. Such a brew's daysOffRoast is the frozen pool's paused age.
   brewedFromFrozen   Boolean  @default(false)
+  inventoryGrams     Int?     // Actual stock deduction. Null for legacy brews.
   
   // Suggestion tracking
   suggestionShown    String?  // JSON: what suggestion was shown

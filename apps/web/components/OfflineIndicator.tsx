@@ -1,12 +1,13 @@
 'use client';
 
 import { useOnlineStatus, useOfflineSync } from '../lib/hooks';
-import { hasPendingOperations } from '../lib/offline-queue';
+import { getQueue, removeFromQueue } from '../lib/offline-queue';
 import { useEffect, useState } from 'react';
 
 export function OfflineIndicator() {
   const isOnline = useOnlineStatus();
   const [pendingCount, setPendingCount] = useState(0);
+  const [rejected, setRejected] = useState<string[]>([]);
 
   // Set up offline sync
   useOfflineSync();
@@ -15,9 +16,9 @@ export function OfflineIndicator() {
   useEffect(() => {
     const checkPending = () => {
       if (typeof window !== 'undefined') {
-        const queue = localStorage.getItem('kissa_offline_queue');
-        const count = queue ? JSON.parse(queue).length : 0;
-        setPendingCount(count);
+        const queue = getQueue();
+        setPendingCount(queue.filter((op) => op.retries >= 0).length);
+        setRejected(queue.filter((op) => op.retries < 0).map((op) => op.id));
       }
     };
 
@@ -26,7 +27,7 @@ export function OfflineIndicator() {
     return () => clearInterval(interval);
   }, []);
 
-  if (isOnline && pendingCount === 0) {
+  if (isOnline && pendingCount === 0 && rejected.length === 0) {
     return null;
   }
 
@@ -40,6 +41,14 @@ export function OfflineIndicator() {
     >
       {!isOnline ? (
         <>You're offline. Changes will sync when reconnected.</>
+      ) : rejected.length > 0 ? (
+        <>
+          {rejected.length} offline change(s) could not be saved. Check the available coffee and log the brew again if needed.{' '}
+          <button type="button" className="underline" onClick={() => {
+            rejected.forEach(removeFromQueue);
+            setRejected([]);
+          }}>Dismiss</button>
+        </>
       ) : pendingCount > 0 ? (
         <>Syncing {pendingCount} pending changes...</>
       ) : null}

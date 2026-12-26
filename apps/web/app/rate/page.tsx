@@ -7,6 +7,7 @@ import React from 'react';
 import { RatingSlider } from '../../components/RatingSlider';
 import { TastingNotesInput } from '../../components/TastingNotesInput';
 import { SuggestionCard } from '../../components/SuggestionCard';
+import { addToQueue } from '../../lib/offline-queue';
 import { Logo } from '../../components/Logo';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || (typeof window !== 'undefined' ? `http://${window.location.hostname}:3001` : 'http://localhost:3001');
@@ -18,6 +19,10 @@ async function fetchBrew(id: string) {
 }
 
 async function submitRating(id: string, data: any) {
+  if (!navigator.onLine) {
+    addToQueue({ type: 'RATING', data: { brewId: id, rating: data } });
+    return { queued: true };
+  }
   const res = await fetch(`${API_URL}/api/brews/${id}/rating`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -79,7 +84,9 @@ function RatePageContent() {
   const ratingMutation = useMutation({
     mutationFn: (data: any) => submitRating(brewId!, data),
     onSuccess: (result) => {
-      setRatingResult(result);
+      queryClient.invalidateQueries();
+      if (result.queued) router.push('/');
+      else setRatingResult(result);
     },
   });
 
@@ -341,6 +348,9 @@ function RatePageContent() {
       {/* Submit button */}
       <div className="floating-action">
         <div className="max-w-2xl mx-auto">
+          {ratingMutation.isError && (
+            <p role="alert" className="mb-2 text-sm text-red-600">{ratingMutation.error.message}</p>
+          )}
           <button
             onClick={handleSubmitRating}
             disabled={ratingMutation.isPending}

@@ -86,7 +86,7 @@ export function SuggestionCard({
             className="btn-primary w-full flex items-center justify-center gap-2"
           >
             <span>✨</span>
-            Apply to this bag's recipe
+            Save to bean recipe
           </button>
           <button
             onClick={onApplyToNext}

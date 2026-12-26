@@ -35,7 +35,15 @@ export function generateSuggestion(input: SuggestionInput): Suggestion {
   }
 
   // Moka-specific suggestions
-  return generateMokaSuggestion(sliders, balance, extraction, parameters);
+  if (method === 'moka') return generateMokaSuggestion(sliders, balance, extraction, parameters);
+
+  return {
+    primary: {
+      variable: 'none',
+      action: 'Review your brew settings',
+      rationale: 'Kissa does not have method-specific suggestions for this brew method yet.',
+    },
+  };
 }
 
 function generateV60Suggestion(
@@ -61,9 +69,9 @@ function generateV60Suggestion(
         },
         secondary: {
           variable: 'temperature',
-          action: `Increase water temp to ${(parameters.waterTemp || 94) + 2}°C`,
+          action: `Increase water temp to ${Math.min(100, (parameters.waterTemp ?? 94) + 2)}°C`,
           rationale: 'Higher temperature can help extract more sweetness.',
-          adjustment: { kind: 'waterTemp', targetC: (parameters.waterTemp || 94) + 2 },
+          adjustment: { kind: 'waterTemp', targetC: Math.min(100, (parameters.waterTemp ?? 94) + 2) },
         },
       };
     }
@@ -72,9 +80,9 @@ function generateV60Suggestion(
     return {
       primary: {
         variable: 'temperature',
-        action: `Increase water temp to ${(parameters.waterTemp || 94) + 2}°C`,
+        action: `Increase water temp to ${Math.min(100, (parameters.waterTemp ?? 94) + 2)}°C`,
         rationale: 'Higher temperature extracts more sugars and reduces sourness.',
-        adjustment: { kind: 'waterTemp', targetC: (parameters.waterTemp || 94) + 2 },
+        adjustment: { kind: 'waterTemp', targetC: Math.min(100, (parameters.waterTemp ?? 94) + 2) },
       },
       secondary: {
         variable: 'grind',
@@ -106,9 +114,9 @@ function generateV60Suggestion(
     return {
       primary: {
         variable: 'temperature',
-        action: `Decrease water temp to ${(parameters.waterTemp || 96) - 2}°C`,
+        action: `Decrease water temp to ${Math.max(80, (parameters.waterTemp ?? 96) - 2)}°C`,
         rationale: 'Lower temperature reduces extraction of bitter compounds.',
-        adjustment: { kind: 'waterTemp', targetC: (parameters.waterTemp || 96) - 2 },
+        adjustment: { kind: 'waterTemp', targetC: Math.max(80, (parameters.waterTemp ?? 96) - 2) },
       },
       secondary: {
         variable: 'grind',

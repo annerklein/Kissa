@@ -1,11 +1,13 @@
 // Custom hooks for Kissa
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useAppStore } from './store';
-import { setupOnlineListener, processQueue, hasPendingOperations } from './offline-queue';
+import { processQueue, hasPendingOperations } from './offline-queue';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+const API_URL = process.env.NEXT_PUBLIC_API_URL ||
+  (typeof window === 'undefined' ? 'http://localhost:3001' : `http://${window.location.hostname}:3001`);
 
 // Hook to track online/offline status
 export function useOnlineStatus() {
@@ -34,21 +36,18 @@ export function useOnlineStatus() {
 
 // Hook to sync offline queue when coming back online
 export function useOfflineSync() {
+  const client = useQueryClient();
   const isOnline = useOnlineStatus();
 
   useEffect(() => {
-    if (isOnline && hasPendingOperations()) {
-      processQueue(API_URL).then((result) => {
-        if (result.processed > 0) {
-          console.log(`Synced ${result.processed} offline operations`);
-        }
-      });
-    }
-  }, [isOnline]);
-
-  useEffect(() => {
-    return setupOnlineListener(API_URL);
-  }, []);
+    if (!isOnline) return;
+    const sync = () => {
+      if (hasPendingOperations()) void processQueue(API_URL).then(() => client.invalidateQueries());
+    };
+    sync();
+    const retry = window.setInterval(sync, 15000);
+    return () => window.clearInterval(retry);
+  }, [isOnline, client]);
 }
 
 // Hook for optimistic grinder updates

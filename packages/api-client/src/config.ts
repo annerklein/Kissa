@@ -25,7 +25,7 @@ export const API_ENDPOINTS = {
   // Bags
   bags: '/api/bags',
   bag: (id: string) => `/api/bags/${id}`,
-  bagTarget: (bagId: string, methodId: string) => `/api/bags/${bagId}/targets/${methodId}`,
+  beanRecipe: (beanId: string, methodId: string) => `/api/beans/${beanId}/recipes/${methodId}`,
   availableBeans: '/api/available-beans',
 
   // Methods

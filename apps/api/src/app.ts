@@ -25,7 +25,7 @@ export async function buildApp(opts = {}) {
   });
 
   // Health check with database status
-  server.get('/health', async () => {
+  server.get('/health', async (_request, reply) => {
     try {
       // Check database connectivity and get method count
       const methodCount = await prisma.method.count();
@@ -44,6 +44,7 @@ export async function buildApp(opts = {}) {
         }
       };
     } catch (error) {
+      reply.code(503);
       return { 
         status: 'degraded', 
         timestamp: new Date().toISOString(),

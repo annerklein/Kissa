@@ -281,6 +281,7 @@ export const BrewLogSchema = z.object({
 export type BrewLog = z.infer<typeof BrewLogSchema>;
 
 export const BrewLogCreateSchema = z.object({
+  clientBrewId: z.string().uuid().optional(),
   bagId: z.string().uuid(),
   methodId: z.string().uuid(),
   parameters: BrewParametersSchema.optional(),

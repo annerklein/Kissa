@@ -1,3 +1,4 @@
+import { writeTransaction } from '../db/write.js';
 import { FastifyInstance, FastifyReply } from 'fastify';
 import type { Bag } from '@prisma/client';
 import { prisma } from '../db/client.js';
@@ -122,10 +123,21 @@ export async function bagsRoutes(server: FastifyInstance) {
       orderBy: { roastDate: 'desc' },
     });
 
-    const grinderDeltaFor = (recipes: Array<{ methodId: string; grinderTarget: number | null }>) => {
+    const grinderDeltaFor = (recipes: Array<{ methodId: string; grinderTarget: number | null; pendingAdjustment: string | null }>) => {
       const recipe = recipes.find((r) => r.methodId === selectedMethodId);
       if (recipe?.grinderTarget === null || recipe?.grinderTarget === undefined) return undefined;
-      return computeGrinderDelta(grinder!.currentSetting, recipe.grinderTarget);
+      let target = recipe.grinderTarget;
+      if (recipe.pendingAdjustment) {
+        try {
+          const adjustment = JSON.parse(recipe.pendingAdjustment);
+          if (adjustment.kind === 'grindClicks') {
+            target = Math.max(1, Math.min(99, target + adjustment.delta));
+          }
+        } catch {
+          // Match the brew screen's fallback to the saved recipe.
+        }
+      }
+      return computeGrinderDelta(grinder!.currentSetting, target);
     };
 
     const bagsWithDelta = bags
@@ -216,29 +228,31 @@ export async function bagsRoutes(server: FastifyInstance) {
       }
     }
 
-    const bag = await prisma.bag.findUnique({ where: { id } });
-    if (!bag) {
-      return reply.status(404).send({ error: 'NotFound', message: 'Bag not found' });
-    }
+    return writeTransaction(async (tx) => {
+      const bag = await tx.bag.findUnique({ where: { id } });
+      if (!bag) {
+        return reply.status(404).send({ error: 'NotFound', message: 'Bag not found' });
+      }
 
-    const outcome = apply(toFreezeState(bag), (grams as number | undefined) ?? null);
+      const outcome = apply(toFreezeState(bag), (grams as number | undefined) ?? null);
 
-    if (!outcome.ok) {
-      // A rejected lifecycle request is a conflict with the bag's current
-      // contents, not a malformed request.
-      return reply.status(409).send({ error: 'InvalidTransition', message: outcome.error });
-    }
+      if (!outcome.ok) {
+        // A rejected lifecycle request is a conflict with the bag's current
+        // contents, not a malformed request.
+        return reply.status(409).send({ error: 'InvalidTransition', message: outcome.error });
+      }
 
-    const updated = await prisma.bag.update({
-      where: { id },
-      data: toBagUpdate(outcome.state),
-      include: { bean: { include: { roaster: true } } },
+      const updated = await tx.bag.update({
+        where: { id },
+        data: toBagUpdate(outcome.state),
+        include: { bean: { include: { roaster: true } } },
+      });
+
+      return {
+        ...withPools(updated as Bag & Record<string, unknown>),
+        gramsMoved: outcome.grams,
+      };
     });
-
-    return {
-      ...withPools(updated as Bag & Record<string, unknown>),
-      gramsMoved: outcome.grams,
-    };
   }
 
   // POST /api/bags/:id/freeze  { grams?: number }
@@ -269,70 +283,72 @@ export async function bagsRoutes(server: FastifyInstance) {
       });
     }
 
-    const currentBag = await prisma.bag.findUnique({ where: { id } });
-    if (!currentBag) {
-      return reply.status(404).send({
-        error: 'NotFound',
-        message: 'Bag not found',
-      });
-    }
-
-    const data = body.data as Record<string, unknown>;
-
-    // frozenGrams is derived state now — it is the size of the frozen pool, not
-    // an instruction. Setting it directly is how the old partial-freeze path
-    // corrupted gram counts, so point callers at the explicit endpoints.
-    if ('frozenGrams' in data) {
-      return reply.status(400).send({
-        error: 'ValidationError',
-        message:
-          'frozenGrams is derived from the freeze/thaw operations. Use POST /api/bags/:id/freeze or /thaw instead.',
-      });
-    }
-
-    const updateData: Record<string, unknown> = { ...data };
-    const targetStatus = data.status as BagLifecycleStatus | undefined;
-    const state = toFreezeState(currentBag);
-
-    // Status flips that mean "freeze/thaw the whole bag" run through the same
-    // lifecycle rules as the dedicated endpoints, so there is one implementation.
-    if (targetStatus === 'FROZEN' && currentBag.status !== 'FROZEN') {
-      const outcome = freezeBag(state);
-      if (!outcome.ok) {
-        return reply.status(409).send({ error: 'InvalidTransition', message: outcome.error });
+    return writeTransaction(async (tx) => {
+      const currentBag = await tx.bag.findUnique({ where: { id } });
+      if (!currentBag) {
+        return reply.status(404).send({
+          error: 'NotFound',
+          message: 'Bag not found',
+        });
       }
-      Object.assign(updateData, toBagUpdate(outcome.state));
-    } else if (
-      targetStatus &&
-      targetStatus !== 'FROZEN' &&
-      currentBag.status === 'FROZEN' &&
-      targetStatus !== 'FINISHED'
-    ) {
-      const outcome = thawBag(state);
-      if (!outcome.ok) {
-        return reply.status(409).send({ error: 'InvalidTransition', message: outcome.error });
-      }
-      Object.assign(updateData, toBagUpdate(outcome.state), { openedDate: new Date() });
-    }
 
-    try {
-      const bag = await prisma.bag.update({
-        where: { id },
-        data: updateData,
-        include: {
-          bean: {
-            include: { roaster: true },
+      const data = body.data as Record<string, unknown>;
+
+      // frozenGrams is derived state now — it is the size of the frozen pool, not
+      // an instruction. Setting it directly is how the old partial-freeze path
+      // corrupted gram counts, so point callers at the explicit endpoints.
+      if ('frozenGrams' in data) {
+        return reply.status(400).send({
+          error: 'ValidationError',
+          message:
+            'frozenGrams is derived from the freeze/thaw operations. Use POST /api/bags/:id/freeze or /thaw instead.',
+        });
+      }
+
+      const updateData: Record<string, unknown> = { ...data };
+      const targetStatus = data.status as BagLifecycleStatus | undefined;
+      const state = toFreezeState(currentBag);
+
+      // Status flips that mean "freeze/thaw the whole bag" run through the same
+      // lifecycle rules as the dedicated endpoints, so there is one implementation.
+      if (targetStatus === 'FROZEN' && currentBag.status !== 'FROZEN') {
+        const outcome = freezeBag(state);
+        if (!outcome.ok) {
+          return reply.status(409).send({ error: 'InvalidTransition', message: outcome.error });
+        }
+        Object.assign(updateData, toBagUpdate(outcome.state));
+      } else if (
+        targetStatus &&
+        targetStatus !== 'FROZEN' &&
+        currentBag.status === 'FROZEN' &&
+        targetStatus !== 'FINISHED'
+      ) {
+        const outcome = thawBag(state);
+        if (!outcome.ok) {
+          return reply.status(409).send({ error: 'InvalidTransition', message: outcome.error });
+        }
+        Object.assign(updateData, toBagUpdate(outcome.state), { openedDate: new Date() });
+      }
+
+      try {
+        const bag = await tx.bag.update({
+          where: { id },
+          data: updateData,
+          include: {
+            bean: {
+              include: { roaster: true },
+            },
           },
-        },
-      });
+        });
 
-      return withPools(bag as Bag & Record<string, unknown>);
-    } catch {
-      return reply.status(404).send({
-        error: 'NotFound',
-        message: 'Bag not found',
-      });
-    }
+        return withPools(bag as Bag & Record<string, unknown>);
+      } catch {
+        return reply.status(404).send({
+          error: 'NotFound',
+          message: 'Bag not found',
+        });
+      }
+    });
   });
 
   // DELETE /api/bags/:id

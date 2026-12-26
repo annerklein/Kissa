@@ -141,7 +141,7 @@ export default function HomePage() {
   });
 
   const openGrindModal = () => {
-    setTempGrindSetting(data?.currentGrinderSetting || 20);
+    setTempGrindSetting(data?.currentGrinderSetting ?? 20);
     setShowGrindModal(true);
   };
 
@@ -195,7 +195,7 @@ export default function HomePage() {
       </section>
 
       {/* Grinder Status - Clickable to adjust */}
-      {data?.currentGrinderSetting && (
+      {data?.currentGrinderSetting != null && (
         <button 
           onClick={openGrindModal}
           className="card-flat mb-6 flex items-center gap-3 w-full text-left animate-slide-up hover:scale-[1.02] active:scale-[0.98] transition-all duration-300"

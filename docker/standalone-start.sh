@@ -1,4 +1,5 @@
 #!/bin/sh
+set -e
 
 echo "=========================================="
 echo "Starting Kissa Coffee Tracker..."
@@ -10,13 +11,13 @@ export PATH="/app/node_modules/.pnpm/node_modules/.bin:$PATH"
 # CRITICAL: Regenerate Prisma client for current architecture
 # This ensures ARM binary is generated when running on RPi even if built on x86
 echo "[1/4] Regenerating Prisma client for current architecture..."
-npx prisma generate || { echo "ERROR: Prisma generate failed"; }
+npx prisma generate
 
 echo "[2/4] Running database migrations..."
-npx prisma migrate deploy || { echo "WARNING: Migration failed, continuing..."; }
+npx prisma migrate deploy
 
 echo "[3/4] Seeding database with default methods and settings..."
-npx tsx prisma/seed.ts || { echo "WARNING: Seeding failed, continuing..."; }
+npx tsx prisma/seed.ts
 
 echo "[4/4] Starting servers..."
 
@@ -47,7 +48,8 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27
 done
 
 if [ "$READY" = "0" ]; then
-    echo "WARNING: API may not be fully ready, but continuing with web server..."
+    echo "ERROR: API did not become ready."
+    exit 1
 fi
 
 echo "Starting Web server on port 3000..."

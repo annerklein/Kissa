@@ -1,52 +1,34 @@
-import { FastifyInstance } from 'fastify';
-import { createReadStream, existsSync } from 'fs';
-import { stat } from 'fs/promises';
-import path from 'path';
+import type { FastifyInstance } from 'fastify';
+import { createReadStream } from 'node:fs';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { prisma } from '../db/client.js';
 
-/**
- * Hidden backup route — not exposed in the UI.
- * Serves the SQLite database file as a downloadable backup.
- *
- * Usage:  GET /internal/backup/db
- */
 export async function backupRoutes(server: FastifyInstance) {
-  server.get('/backup/db', async (_request, reply) => {
+  server.get('/backup/db', async (request, reply) => {
+    const directory = await mkdtemp(join(tmpdir(), 'kissa-backup-'));
+    const snapshot = join(directory, 'kissa.db');
+    const cleanup = () => rm(directory, { recursive: true, force: true }).catch((error) => {
+      request.log.warn({ err: error }, 'Could not remove backup snapshot');
+    });
+
     try {
-      // Resolve the DB file path from DATABASE_URL
-      const dbUrl = process.env.DATABASE_URL || 'file:./data/kissa.db';
-      let dbRelativePath = dbUrl.replace(/^file:/, '');
-
-      // Resolve relative paths against the API working directory
-      const dbPath = path.isAbsolute(dbRelativePath)
-        ? dbRelativePath
-        : path.resolve(process.cwd(), dbRelativePath);
-
-      if (!existsSync(dbPath)) {
-        return reply.status(404).send({ error: 'Database file not found', path: dbPath });
-      }
-
-      // Checkpoint WAL to ensure the main DB file is up to date
-      try {
-        await prisma.$executeRawUnsafe('PRAGMA wal_checkpoint(TRUNCATE)');
-      } catch {
-        // Non-fatal: DB might not be in WAL mode
-      }
-
-      const fileStat = await stat(dbPath);
+      await prisma.$executeRaw`VACUUM INTO ${snapshot}`;
+      const { size } = await stat(snapshot);
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const filename = `kissa-backup-${timestamp}.db`;
-
-      reply.header('Content-Type', 'application/x-sqlite3');
-      reply.header('Content-Disposition', `attachment; filename="${filename}"`);
-      reply.header('Content-Length', fileStat.size);
-
-      return reply.send(createReadStream(dbPath));
+      const stream = createReadStream(snapshot);
+      stream.once('close', () => void cleanup());
+      reply.raw.once('close', () => stream.destroy());
+      return reply
+        .type('application/x-sqlite3')
+        .header('Content-Disposition', `attachment; filename="kissa-backup-${timestamp}.db"`)
+        .header('Content-Length', size)
+        .send(stream);
     } catch (error) {
-      return reply.status(500).send({
-        error: 'Backup failed',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      await cleanup();
+      request.log.error({ err: error }, 'Backup failed');
+      return reply.code(500).send({ error: 'Backup failed' });
     }
   });
 }

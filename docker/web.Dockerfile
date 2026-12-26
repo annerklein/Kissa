@@ -49,28 +49,11 @@ RUN pnpm build
 # ============================================
 # Production stage
 # ============================================
-FROM base AS production
-ENV NODE_ENV=production
-
+FROM node:22-alpine AS production
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0
 WORKDIR /app
-
-# Copy package files
-COPY package.json pnpm-workspace.yaml ./
-COPY apps/web/package.json ./apps/web/
-COPY packages/shared/package.json ./packages/shared/
-COPY packages/api-client/package.json ./packages/api-client/
-
-# Install production dependencies
-RUN pnpm install --prod --frozen-lockfile || pnpm install --prod
-
-# Copy built files
-COPY --from=builder /app/apps/web/.next ./apps/web/.next
+COPY --from=builder /app/apps/web/.next/standalone ./
+COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=builder /app/apps/web/public ./apps/web/public
-COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
-COPY --from=builder /app/packages/api-client/dist ./packages/api-client/dist
-
-WORKDIR /app/apps/web
-
-CMD ["pnpm", "start"]
-
+CMD ["node", "apps/web/server.js"]
 EXPOSE 3000
