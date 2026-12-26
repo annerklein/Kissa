@@ -166,6 +166,16 @@ export function BrewStats() {
                 <span className="text-[10px] text-coffee-400">{stats.brewActivity[0]?.label}</span>
                 <span className="text-[10px] text-coffee-400">{stats.brewActivity[stats.brewActivity.length - 1]?.label}</span>
               </div>
+              <details className="mt-3 text-sm">
+                <summary className="cursor-pointer">Activity by date</summary>
+                <table className="w-full text-right mt-2">
+                  <thead><tr><th className="text-left">Date</th><th>Brews</th><th>Avg. score</th></tr></thead>
+                  <tbody>{stats.brewActivity.map((entry, i) => (
+                    <tr key={i}><td className="text-left">{entry.label}</td>
+                      <td>{entry.count}</td><td>{entry.avgScore?.toFixed(1) ?? '–'}</td></tr>
+                  ))}</tbody>
+                </table>
+              </details>
             </div>
           )}
 

@@ -48,3 +48,4 @@ yarn-error.log*
 
 # Mobile app (not needed for web deployment)
 apps/mobile
+apps/web/public/gifs

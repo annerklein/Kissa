@@ -22,10 +22,10 @@ export function RatingSlider({
   const percentage = ((value - 1) / 9) * 100;
   
   return (
-    <div className="mb-6">
-      <div className="flex justify-between items-center mb-3">
+    <div className="mb-4">
+      <div className="flex justify-between items-center mb-2">
         <span className="text-sm font-semibold text-coffee-700 flex items-center gap-2">
-          {icon && <span>{icon}</span>}
+
           {label}
         </span>
         <div className="flex items-center gap-1">
@@ -44,7 +44,7 @@ export function RatingSlider({
         
         {/* Slider input */}
         <input
-          type="range"
+          type="range" aria-label={label}
           min={1}
           max={10}
           value={value}

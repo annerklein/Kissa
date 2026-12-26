@@ -5,12 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { formatRoastDate, formatLastBrewed } from '@kissa/shared';
 import { TastingNotesComparison } from '../../../components/TastingNotesComparison';
 import { BagCard } from '../../../components/BagCard';
-import {
-  freezeWholeBag,
-  freezePortion,
-  thawWholeBag,
-  thawPortion,
-} from '../../../lib/bag-lifecycle';
+import { StockSheet, type Move } from '../../../components/StockSheet';
 import { AddBagModal } from '../../../components/AddBagModal';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { CountryFlag } from '../../../components/CountryFlag';
@@ -119,7 +114,7 @@ async function deleteBrew(id: string) {
 }
 
 type ConfirmState = {
-  type: 'deleteBean' | 'deleteBag' | 'finishBag' | 'deleteBrew' | 'freezeBag' | 'unfreezeBag' | 'thawPortion' | null;
+  type: 'deleteBean' | 'deleteBag' | 'finishBag' | 'deleteBrew' | null;
   targetId?: string;
   targetName?: string;
 };
@@ -150,13 +145,8 @@ export default function BeanProfilePage() {
   const [isEditingRecipes, setIsEditingRecipes] = useState(false);
   const [expandedMethodId, setExpandedMethodId] = useState<string | null>(null);
   const [isEditingBean, setIsEditingBean] = useState(false);
-  const [freezeModalBagId, setFreezeModalBagId] = useState<string | null>(null);
-  const [freezeMode, setFreezeMode] = useState<'full' | 'portion'>('full');
-  const [portionGrams, setPortionGrams] = useState<number>(100);
-  const [thawModalBagId, setThawModalBagId] = useState<string | null>(null);
-  const [thawMode, setThawMode] = useState<'full' | 'portion'>('full');
-  const [thawGrams, setThawGrams] = useState<number>(100);
-  
+  const [move, setMove] = useState<Move | null>(null);
+
   // Edit bean form state
   const [editName, setEditName] = useState('');
   const [editOriginCountry, setEditOriginCountry] = useState('');
@@ -214,51 +204,6 @@ export default function BeanProfilePage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['bean', beanId] });
       setConfirmState({ type: null });
-    },
-  });
-
-  const freezeBagMutation = useMutation({
-    mutationFn: (bagId: string) => freezeWholeBag(bagId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bean', beanId] });
-      queryClient.invalidateQueries({ queryKey: ['available-beans'] });
-      setConfirmState({ type: null });
-    },
-  });
-
-  const thawFullMutation = useMutation({
-    mutationFn: (bagId: string) => thawWholeBag(bagId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bean', beanId] });
-      queryClient.invalidateQueries({ queryKey: ['available-beans'] });
-      setThawModalBagId(null);
-    },
-  });
-
-  const thawPortionMutation = useMutation({
-    mutationFn: ({ bagId, grams }: { bagId: string; grams: number }) => thawPortion(bagId, grams),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bean', beanId] });
-      queryClient.invalidateQueries({ queryKey: ['available-beans'] });
-      setThawModalBagId(null);
-    },
-  });
-
-  const clearPortionMutation = useMutation({
-    mutationFn: (bagId: string) => thawWholeBag(bagId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bean', beanId] });
-      queryClient.invalidateQueries({ queryKey: ['available-beans'] });
-      setConfirmState({ type: null });
-    },
-  });
-
-  const freezePartialMutation = useMutation({
-    mutationFn: ({ bagId, grams }: { bagId: string; grams: number }) => freezePortion(bagId, grams),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bean', beanId] });
-      queryClient.invalidateQueries({ queryKey: ['available-beans'] });
-      setFreezeModalBagId(null);
     },
   });
 
@@ -340,15 +285,6 @@ export default function BeanProfilePage() {
       case 'deleteBrew':
         if (confirmState.targetId) deleteBrewMutation.mutate(confirmState.targetId);
         break;
-      case 'freezeBag':
-        if (confirmState.targetId) freezeBagMutation.mutate(confirmState.targetId);
-        break;
-      case 'unfreezeBag':
-        if (confirmState.targetId) thawFullMutation.mutate(confirmState.targetId);
-        break;
-      case 'thawPortion':
-        if (confirmState.targetId) clearPortionMutation.mutate(confirmState.targetId);
-        break;
     }
   };
 
@@ -356,10 +292,7 @@ export default function BeanProfilePage() {
     deleteBeanMutation.isPending || 
     deleteBagMutation.isPending || 
     finishBagMutation.isPending || 
-    deleteBrewMutation.isPending ||
-    freezeBagMutation.isPending ||
-    thawFullMutation.isPending ||
-    clearPortionMutation.isPending;
+    deleteBrewMutation.isPending;
 
   if (isLoading) {
     return (
@@ -383,14 +316,9 @@ export default function BeanProfilePage() {
 
   return (
     <main className="min-h-screen px-3 sm:px-4 pt-4 max-w-2xl mx-auto pb-24">
-      {(addBagMutation.error || freezeBagMutation.error || freezePartialMutation.error ||
-        thawFullMutation.error || thawPortionMutation.error || clearPortionMutation.error ||
-        updateRecipeMutation.error || deleteBrewMutation.error) && (
-        <p role="alert" className="mb-3 text-sm text-red-600">
-          {(addBagMutation.error || freezeBagMutation.error || freezePartialMutation.error ||
-            thawFullMutation.error || thawPortionMutation.error || clearPortionMutation.error ||
-            updateRecipeMutation.error || deleteBrewMutation.error)?.message}
-        </p>
+      {[addBagMutation, updateRecipeMutation, deleteBrewMutation, deleteRecipeMutation,
+        finishBagMutation, deleteBagMutation, updateTubePositionMutation].map((mutation, index) =>
+        mutation.error && <p role="alert" key={index}>{mutation.error.message}</p>
       )}
       {/* Header */}
       <header className="mb-6">
@@ -559,141 +487,41 @@ export default function BeanProfilePage() {
                     )}
                   </div>
                   
-                  {/* Expanded Recipe Editor */}
                   {hasRecipe && isExpanded && (
-                    <div className="px-3 pb-3 border-t border-coffee-200 bg-coffee-50">
-                      <div className="grid grid-cols-2 gap-2 mt-3">
-                        <div>
-                          <label className="block text-[10px] text-coffee-500 mb-0.5">Grind (clicks)</label>
-                          <input
-                            type="number"
-                            defaultValue={existingRecipe.grinderTarget || 20}
-                            onBlur={(e) => {
-                              const value = parseInt(e.target.value) || 20;
-                              updateRecipeMutation.mutate({
-                                beanId: bean.id,
-                                methodId: method.id,
-                                grinderTarget: value,
-                              });
-                            }}
-                            className="w-full px-2 py-1 text-sm text-center font-bold border border-coffee-200 rounded"
-                            min={1} max={100}
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] text-coffee-500 mb-0.5">Dose (g)</label>
-                          <input
-                            type="number"
-                            defaultValue={recipeOverrides.dose || ''}
-                            onBlur={(e) => {
-                              const value = parseFloat(e.target.value) || undefined;
-                              updateRecipeMutation.mutate({
-                                beanId: bean.id,
-                                methodId: method.id,
-                                recipeOverrides: { dose: value ?? null },
-                              });
-                            }}
-                            className="w-full px-2 py-1 text-sm text-center border border-coffee-200 rounded"
-                            min={1} step={0.5}
-                          />
-                        </div>
-                        {['v60', 'french_press'].includes(method.name) && (
-                          <div>
-                            <label className="block text-[10px] text-coffee-500 mb-0.5">Water (g)</label>
-                            <input
-                              type="number"
-                              defaultValue={recipeOverrides.water || ''}
-                              onBlur={(e) => {
-                                const value = parseFloat(e.target.value) || undefined;
-                                updateRecipeMutation.mutate({
-                                  beanId: bean.id,
-                                  methodId: method.id,
-                                recipeOverrides: { water: value ?? null },
-                                });
-                              }}
-                              className="w-full px-2 py-1 text-sm text-center border border-coffee-200 rounded"
-                              min={1}
-                            />
-                          </div>
-                        )}
-                        {['espresso', 'french_press'].includes(method.name) && (
-                          <div>
-                            <label className="block text-[10px] text-coffee-500 mb-0.5">Ratio (1:X)</label>
-                            <input
-                              type="number"
-                              defaultValue={recipeOverrides.ratio || ''}
-                              onBlur={(e) => {
-                                const value = parseFloat(e.target.value) || undefined;
-                                updateRecipeMutation.mutate({
-                                  beanId: bean.id,
-                                  methodId: method.id,
-                                recipeOverrides: { ratio: value ?? null },
-                                });
-                              }}
-                              className="w-full px-2 py-1 text-sm text-center border border-coffee-200 rounded"
-                              min={1} max={20} step={0.5}
-                            />
-                          </div>
-                        )}
-                        {method.name !== 'moka' && (
-                          <div>
-                            <label className="block text-[10px] text-coffee-500 mb-0.5">Temp (°C)</label>
-                            <input
-                              type="number"
-                              defaultValue={recipeOverrides.waterTemp || ''}
-                              onBlur={(e) => {
-                                const value = parseInt(e.target.value) || undefined;
-                                updateRecipeMutation.mutate({
-                                  beanId: bean.id,
-                                  methodId: method.id,
-                                recipeOverrides: { waterTemp: value ?? null },
-                                });
-                              }}
-                              className="w-full px-2 py-1 text-sm text-center border border-coffee-200 rounded"
-                              min={80} max={100}
-                            />
-                          </div>
-                        )}
-                        {method.name === 'espresso' && (
-                          <div>
-                            <label className="block text-[10px] text-coffee-500 mb-0.5">Time (s)</label>
-                            <input
-                              type="number"
-                              defaultValue={recipeOverrides.extractionTime || ''}
-                              onBlur={(e) => {
-                                const value = parseInt(e.target.value) || undefined;
-                                updateRecipeMutation.mutate({
-                                  beanId: bean.id,
-                                  methodId: method.id,
-                                recipeOverrides: { extractionTime: value ?? null },
-                                });
-                              }}
-                              className="w-full px-2 py-1 text-sm text-center border border-coffee-200 rounded"
-                              min={15} max={60}
-                            />
-                          </div>
-                        )}
-                        {method.name === 'french_press' && (
-                          <div>
-                            <label className="block text-[10px] text-coffee-500 mb-0.5">Steep (s)</label>
-                            <input
-                              type="number"
-                              defaultValue={recipeOverrides.steepTime || ''}
-                              onBlur={(e) => {
-                                const value = parseInt(e.target.value) || undefined;
-                                updateRecipeMutation.mutate({
-                                  beanId: bean.id,
-                                  methodId: method.id,
-                                recipeOverrides: { steepTime: value ?? null },
-                                });
-                              }}
-                              className="w-full px-2 py-1 text-sm text-center border border-coffee-200 rounded"
-                              min={60} max={600} step={30}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                    <form className="p-3 grid grid-cols-2 gap-3" onSubmit={(event) => {
+                      event.preventDefault();
+                      const form = new FormData(event.currentTarget);
+                      const overrides: RecipeOverrides = {};
+                      for (const key of ['dose', 'water', 'waterTemp', 'ratio', 'extractionTime', 'steepTime'] as const) {
+                        if (form.has(key)) overrides[key] = form.get(key) ? Number(form.get(key)) : null;
+                      }
+                      updateRecipeMutation.mutate({
+                        beanId, methodId: method.id,
+                        grinderTarget: Number(form.get('grinderTarget')),
+                        recipeOverrides: overrides,
+                      }, { onSuccess: () => setExpandedMethodId(null) });
+                    }}>
+                      <label>Grind (clicks)
+                        <input className="input-field" name="grinderTarget" type="number" required
+                          defaultValue={existingRecipe.grinderTarget ?? 20} min={1} max={99} step="any" />
+                      </label>
+                      {[
+                        ['dose', 'Dose (g)', true],
+                        ['water', 'Water (g)', ['v60', 'french_press'].includes(method.name)],
+                        ['ratio', 'Ratio (1 to X)', ['espresso', 'french_press'].includes(method.name)],
+                        ['waterTemp', 'Temp (°C)', method.name !== 'moka'],
+                        ['extractionTime', 'Extraction (sec)', method.name === 'espresso'],
+                        ['steepTime', 'Steep (sec)', method.name === 'french_press'],
+                      ].map(([key, label, visible]) => visible && (
+                        <label key={String(key)}>{label}
+                          <input className="input-field" name={String(key)} type="number" step="any"
+                            defaultValue={recipeOverrides[String(key)] ?? ''}
+                            min={key === 'waterTemp' ? 80 : 0.1} max={key === 'waterTemp' ? 100 : undefined} />
+                        </label>
+                      ))}
+                      {method.name === 'french_press' && <p className="col-span-2 subtle">Clear water to use the ratio.</p>}
+                      <button className="btn-primary col-span-2" disabled={updateRecipeMutation.isPending}>Save recipe</button>
+                    </form>
                   )}
                 </div>
               );
@@ -728,21 +556,9 @@ export default function BeanProfilePage() {
                   targetId: bag.id,
                   targetName: formatRoastDate(new Date(bag.roastDate))
                 })}
-                onFreeze={() => {
-                  setFreezeModalBagId(bag.id);
-                  setFreezeMode('full');
-                  setPortionGrams(bag.bagSizeGrams ? Math.round(bag.bagSizeGrams / 2) : 100);
-                }}
-                onUnfreeze={() => {
-                  setThawModalBagId(bag.id);
-                  setThawMode('full');
-                  setThawGrams(bag.frozenGrams ? Math.min(bag.frozenGrams, 100) : 100);
-                }}
-                onThawPortion={() => setConfirmState({
-                  type: 'thawPortion',
-                  targetId: bag.id,
-                  targetName: formatRoastDate(new Date(bag.roastDate))
-                })}
+                onFreeze={() => setMove({ bag, action: 'Freeze' })}
+                onUnfreeze={() => setMove({ bag, action: 'Thaw' })}
+                onThawPortion={() => setMove({ bag, action: 'Thaw' })}
                 onDelete={() => setConfirmState({ 
                   type: 'deleteBag', 
                   targetId: bag.id,
@@ -950,91 +766,7 @@ export default function BeanProfilePage() {
         </div>
       )}
 
-      {/* Freeze Modal */}
-      {freezeModalBagId && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl">
-            <h3 className="text-xl font-bold text-coffee-900 mb-1 text-center">
-              ❄ Freeze
-            </h3>
-            <p className="text-sm text-coffee-500 text-center mb-4">
-              {bean.name}
-            </p>
-
-            <div className="flex gap-2 mb-4">
-              <button
-                onClick={() => setFreezeMode('full')}
-                className={`flex-1 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                  freezeMode === 'full'
-                    ? 'bg-cyan-600 text-white shadow-sm'
-                    : 'bg-cyan-50 text-cyan-700 hover:bg-cyan-100'
-                }`}
-              >
-                Full Freeze
-              </button>
-              <button
-                onClick={() => setFreezeMode('portion')}
-                className={`flex-1 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                  freezeMode === 'portion'
-                    ? 'bg-cyan-600 text-white shadow-sm'
-                    : 'bg-cyan-50 text-cyan-700 hover:bg-cyan-100'
-                }`}
-              >
-                Freeze Portion
-              </button>
-            </div>
-
-            {freezeMode === 'full' ? (
-              <div className="p-3 bg-cyan-50 rounded-lg border border-cyan-100 mb-4">
-                <p className="text-sm text-cyan-700">
-                  The entire bag will be frozen and removed from your rotation. Days-off-roast pauses while frozen.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3 mb-4">
-                <div className="p-3 bg-cyan-50 rounded-lg border border-cyan-100">
-                  <p className="text-sm text-cyan-700">
-                    Freeze a portion while keeping this bag in your rotation. You can thaw it later.
-                  </p>
-                </div>
-                <div>
-                  <label className="block text-sm text-coffee-500 mb-1">Portion to freeze (grams)</label>
-                  <input
-                    type="number"
-                    value={portionGrams}
-                    onChange={(e) => setPortionGrams(Math.max(1, parseInt(e.target.value) || 1))}
-                    min={1}
-                    className="w-full px-4 py-2 border border-coffee-200 rounded-lg text-center text-lg font-bold focus:outline-none focus:ring-2 focus:ring-cyan-400"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => setFreezeModalBagId(null)}
-                className="flex-1 py-3 rounded-xl font-semibold bg-coffee-100 text-coffee-700 hover:bg-coffee-200 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  if (freezeMode === 'full') {
-                    freezeBagMutation.mutate(freezeModalBagId);
-                    setFreezeModalBagId(null);
-                  } else {
-                    freezePartialMutation.mutate({ bagId: freezeModalBagId, grams: portionGrams });
-                  }
-                }}
-                disabled={freezeBagMutation.isPending || freezePartialMutation.isPending}
-                className="flex-1 py-3 rounded-xl font-semibold bg-cyan-600 text-white hover:bg-cyan-700 transition-colors disabled:opacity-50"
-              >
-                {(freezeBagMutation.isPending || freezePartialMutation.isPending) ? 'Freezing...' : '❄ Freeze'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {move && <StockSheet move={move} close={() => setMove(null)} />}
 
       {/* Confirmation Dialogs */}
       <ConfirmDialog
@@ -1081,112 +813,6 @@ export default function BeanProfilePage() {
         isLoading={isConfirmLoading}
       />
 
-      <ConfirmDialog
-        isOpen={confirmState.type === 'freezeBag'}
-        title="Freeze Bag?"
-        message={`This will freeze this bag (${confirmState.targetName}). The days-off-roast clock will pause while frozen and the bag will be removed from your rotation.`}
-        confirmLabel="❄ Freeze"
-        variant="warning"
-        onConfirm={handleConfirm}
-        onCancel={() => setConfirmState({ type: null })}
-        isLoading={isConfirmLoading}
-      />
-
-      {/* Thaw Modal */}
-      {thawModalBagId && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl">
-            <h3 className="text-xl font-bold text-coffee-900 mb-1 text-center">
-              🔥 Thaw
-            </h3>
-            <p className="text-sm text-coffee-500 text-center mb-4">
-              {bean.name}
-            </p>
-
-            <div className="flex gap-2 mb-4">
-              <button
-                onClick={() => setThawMode('full')}
-                className={`flex-1 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                  thawMode === 'full'
-                    ? 'bg-amber-500 text-white shadow-sm'
-                    : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
-                }`}
-              >
-                Thaw All
-              </button>
-              <button
-                onClick={() => setThawMode('portion')}
-                className={`flex-1 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                  thawMode === 'portion'
-                    ? 'bg-amber-500 text-white shadow-sm'
-                    : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
-                }`}
-              >
-                Thaw Portion
-              </button>
-            </div>
-
-            {thawMode === 'full' ? (
-              <div className="p-3 bg-amber-50 rounded-lg border border-amber-100 mb-4">
-                <p className="text-sm text-amber-700">
-                  The entire bag will be thawed and added back to your rotation. Frozen time will be accounted for.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3 mb-4">
-                <div className="p-3 bg-amber-50 rounded-lg border border-amber-100">
-                  <p className="text-sm text-amber-700">
-                    Thaw this much back into your rotation. The rest stays frozen, with its clock still paused.
-                  </p>
-                </div>
-                <div>
-                  <label className="block text-sm text-coffee-500 mb-1">Thaw (grams)</label>
-                  <input
-                    type="number"
-                    value={thawGrams}
-                    onChange={(e) => setThawGrams(Math.max(1, parseInt(e.target.value) || 1))}
-                    min={1}
-                    className="w-full px-4 py-2 border border-coffee-200 rounded-lg text-center text-lg font-bold focus:outline-none focus:ring-2 focus:ring-amber-400"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => setThawModalBagId(null)}
-                className="flex-1 py-3 rounded-xl font-semibold bg-coffee-100 text-coffee-700 hover:bg-coffee-200 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  if (thawMode === 'full') {
-                    thawFullMutation.mutate(thawModalBagId);
-                  } else {
-                    thawPortionMutation.mutate({ bagId: thawModalBagId, grams: thawGrams });
-                  }
-                }}
-                disabled={thawFullMutation.isPending || thawPortionMutation.isPending}
-                className="flex-1 py-3 rounded-xl font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-colors disabled:opacity-50"
-              >
-                {(thawFullMutation.isPending || thawPortionMutation.isPending) ? 'Thawing...' : '🔥 Thaw'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <ConfirmDialog
-        isOpen={confirmState.type === 'thawPortion'}
-        title="Remove Frozen Portion?"
-        message={`This will remove the frozen portion marker from this bag (${confirmState.targetName}).`}
-        confirmLabel="🔥 Clear Portion"
-        variant="warning"
-        onConfirm={handleConfirm}
-        onCancel={() => setConfirmState({ type: null })}
-        isLoading={isConfirmLoading}
-      />
     </main>
   );
 }

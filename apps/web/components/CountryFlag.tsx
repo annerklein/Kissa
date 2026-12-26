@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+
 // Country name to ISO 3166-1 alpha-2 code mapping for coffee-producing countries
 const countryCodeMap: Record<string, string> = {
   // Africa
@@ -77,6 +79,7 @@ const sizeClasses = {
 
 export function CountryFlag({ country, size = 'md', showName = true }: CountryFlagProps) {
   const code = getCountryCode(country);
+  const [failed, setFailed] = useState<string>();
   
   if (!code) {
     // Fallback to text with pin emoji
@@ -90,12 +93,13 @@ export function CountryFlag({ country, size = 'md', showName = true }: CountryFl
 
   return (
     <span className="inline-flex items-center gap-1.5">
-      <img
+      {failed === code ? <span className="text-xs font-bold">{code}</span> : <img
+        onError={() => setFailed(code)}
         src={`https://flagcdn.com/w40/${code.toLowerCase()}.png`}
         srcSet={`https://flagcdn.com/w80/${code.toLowerCase()}.png 2x`}
         alt={`${country} flag`}
         className={`${sizeClasses[size]} object-cover rounded-sm shadow-sm`}
-      />
+      />}
       {showName && <span>{country}</span>}
     </span>
   );

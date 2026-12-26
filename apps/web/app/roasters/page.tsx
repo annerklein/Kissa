@@ -102,21 +102,9 @@ export default function RoastersPage() {
 
   return (
     <main className="min-h-screen px-3 sm:px-4 pt-4 max-w-2xl mx-auto pb-24">
-      {/* Header */}
-      <header className="mb-6 animate-fade-in flex flex-col items-center text-center">
-        <div className="mb-4">
-          <Logo size="md" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-display font-bold text-gradient">Roasters</h1>
-          <p className="text-coffee-600 mt-1 text-sm sm:text-base">{roasters?.length || 0} roasters</p>
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="btn-primary mt-4"
-          >
-            + Add Roaster
-          </button>
-        </div>
+      <header className="bar library-heading">
+        <h1>Roasters</h1>
+        <button className="btn-primary" onClick={() => setShowAddModal(true)}>+ Add roaster</button>
       </header>
 
       {/* Roasters List */}

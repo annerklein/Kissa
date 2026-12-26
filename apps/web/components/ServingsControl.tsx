@@ -25,7 +25,7 @@ export function ServingsControl({
         className="w-full flex items-center justify-between"
       >
         <h3 className="section-title mb-0">
-          <span>⚖️</span>
+
           Dose
         </h3>
         <div className="flex items-center gap-3">
@@ -57,7 +57,7 @@ export function ServingsControl({
               </button>
               <span className="text-4xl font-bold text-coffee-800 w-16 text-center">{servings}</span>
               <button
-                onClick={() => onServingsChange(Math.min(8, servings + 1))}
+                onClick={() => onServingsChange(Math.min(10, servings + 1))}
                 className="w-12 h-12 rounded-full bg-gradient-to-br from-coffee-100 to-coffee-200 text-coffee-700 font-bold text-xl hover:shadow-md transition-all active:scale-95"
               >
                 +
@@ -87,6 +87,15 @@ export function ServingsControl({
             </div>
           </div>
 
+          <label className="block">Custom grams per serving
+            <input className="input-field" type="number" min="0.1" step="0.1"
+              key={gramsPerServing} defaultValue={gramsPerServing}
+              onBlur={(event) => {
+                const value = event.target.valueAsNumber;
+                if (value > 0) onGramsChange(value);
+                else event.target.value = String(gramsPerServing);
+              }} />
+          </label>
           {/* Total summary */}
           <div className="bg-gradient-to-br from-coffee-50 to-coffee-100 rounded-xl p-4 text-center">
             <p className="text-coffee-500 text-sm">Total dose</p>

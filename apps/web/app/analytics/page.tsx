@@ -30,7 +30,7 @@ async function fetchCountryData(code: string) {
 
 export default function AnalyticsPage() {
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>('map');
+  const [tab, setTab] = useState<Tab>('stats');
   const [availableOnly, setAvailableOnly] = useState(false);
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
 
@@ -48,19 +48,9 @@ export default function AnalyticsPage() {
 
   return (
     <main className="min-h-screen px-3 sm:px-4 pt-4 max-w-4xl mx-auto pb-24">
-      {/* Header */}
-      <header className="mb-5 sm:mb-6 animate-fade-in flex flex-col items-center text-center">
-        <div className="mb-3 sm:mb-4">
-          <Logo size="md" />
-        </div>
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-display font-bold text-gradient">Explore</h1>
-          <p className="text-coffee-600 mt-1 text-sm sm:text-base">Your coffee journey in numbers</p>
-        </div>
-      </header>
-
+      <header className="library-heading"><h1>Explore</h1></header>
       {/* Tab Toggle */}
-      <div className="flex gap-2 mb-6 animate-slide-up justify-center">
+      <div className="flex gap-2 mb-6">
         <button
           onClick={() => setTab('map')}
           className={`px-5 py-2.5 rounded-xl font-medium transition-all ${
@@ -69,7 +59,7 @@ export default function AnalyticsPage() {
               : 'bg-coffee-100 text-coffee-600 hover:bg-coffee-200'
           }`}
         >
-          🌍 Map
+          Origins
         </button>
         <button
           onClick={() => setTab('stats')}
@@ -79,7 +69,7 @@ export default function AnalyticsPage() {
               : 'bg-coffee-100 text-coffee-600 hover:bg-coffee-200'
           }`}
         >
-          📊 Stats
+          Activity
         </button>
       </div>
 

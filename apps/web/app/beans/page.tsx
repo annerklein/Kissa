@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { formatBagAgeOf } from '@kissa/shared';
@@ -17,6 +18,8 @@ async function fetchBeans() {
 
 export default function BeansPage() {
   const router = useRouter();
+  const [filter, setFilter] = useState('All');
+  const [search, setSearch] = useState('');
 
   const { data: beans, isLoading, error } = useQuery({
     queryKey: ['beans'],
@@ -44,24 +47,29 @@ export default function BeansPage() {
     );
   }
 
-  return (
-    <main className="min-h-screen px-3 sm:px-4 pt-4 max-w-2xl mx-auto pb-24">
-      {/* Header */}
-      <header className="mb-6 sm:mb-8 animate-fade-in flex flex-col items-center text-center">
-        <div className="mb-4 sm:mb-6">
-          <Logo size="md" />
-        </div>
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-display font-bold text-gradient">Your Beans</h1>
-          <p className="text-coffee-600 mt-1 text-sm sm:text-base">{beans?.length || 0} coffee{beans?.length !== 1 ? 's' : ''} tracked</p>
-          <div className="mt-3 sm:mt-4">
-            <Link href="/beans/new" className="btn-primary inline-block">
-              + Add Bean
-            </Link>
-          </div>
-        </div>
-      </header>
+  const shown = beans.filter((bean: any) => {
+    if (![bean.name, bean.roaster.name, bean.originCountry].join(' ').toLowerCase().includes(search.toLowerCase())) return false;
+    const bags = bean.bags || [];
+    if (filter === 'In rotation') return bags.some((bag: any) => bag.status === 'OPEN' && bag.isAvailable);
+    if (filter === 'Freezer') return bags.some((bag: any) => bag.status === 'FROZEN' || (bag.status === 'OPEN' && bag.frozenGrams > 0));
+    if (filter === 'Finished') return bags.length > 0 && bags.every((bag: any) => bag.status === 'FINISHED');
+    return true;
+  });
 
+  return (
+    <main className="worktop">
+      <header className="bar library-heading">
+        <h1>Beans</h1>
+        <Link href="/beans/new" className="btn-primary">+ Add bean</Link>
+      </header>
+      <input className="input-field" aria-label="Search beans" placeholder="Bean, roaster or origin"
+        value={search} onChange={(event) => setSearch(event.target.value)} />
+      <div className="switcher">
+        {['All', 'In rotation', 'Freezer', 'Finished'].map((name) => (
+          <button key={name} aria-pressed={name === filter} onClick={() => setFilter(name)}>{name}</button>
+        ))}
+      </div>
+      <p className="subtle mb-4">{shown.length} of {beans.length} coffees</p>
       {beans?.length === 0 ? (
         <div className="card text-center py-12 animate-slide-up">
           <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-gradient-to-br from-coffee-100 to-coffee-200 flex items-center justify-center">
@@ -74,8 +82,8 @@ export default function BeansPage() {
           </Link>
         </div>
       ) : (
-        <div className="space-y-3">
-          {beans?.map((bean: any, index: number) => (
+        <div className="coffee-grid">
+          {shown.map((bean: any, index: number) => (
             <button
               key={bean.id}
               onClick={() => router.push(`/beans/${bean.id}`)}

@@ -52,6 +52,7 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
       : null;
 
   const isFrozen = bag.status === 'FROZEN';
+  const gramsLeft = isFrozen ? bag.frozenGrams : bag.remainingGrams;
   const isFinished = bag.status === 'FINISHED';
   const totalFrozenDays = bag.totalFrozenDays || 0;
   const freezeState = toBagFreezeState(bag);
@@ -61,12 +62,12 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
   const allFrozenDays = totalFrozenDays + freezeDays;
 
   return (
-    <button
-      onClick={onSelect}
+    <div
       className={`card w-full text-left hover:shadow-md transition-shadow ${
         isFrozen ? 'border-l-4 border-l-cyan-400' : ''
       }`}
     >
+      <button className="w-full text-left" aria-expanded={showActions} onClick={onSelect}>
       <div className="flex justify-between items-start">
         <div>
           <div className="flex items-center gap-2 mb-1">
@@ -114,9 +115,9 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
           )}
 
           {/* Weight: how much is left, out of how much the bag held */}
-          {bag.remainingGrams !== null && bag.remainingGrams !== undefined ? (
+          {gramsLeft != null ? (
             <p className="text-xs text-coffee-400 mt-1">
-              {isFinished ? `${bag.bagSizeGrams ?? bag.remainingGrams}g bag` : `${bag.remainingGrams}g left`}
+              {isFinished ? `${bag.bagSizeGrams ?? bag.remainingGrams}g bag` : `${gramsLeft}g left`}
               {!isFinished && bag.bagSizeGrams ? ` of ${bag.bagSizeGrams}g` : ''}
             </p>
           ) : bag.bagSizeGrams ? (
@@ -150,6 +151,7 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
         </div>
       )}
 
+      </button>
       {/* Action buttons */}
       {showActions && (
         <div className="mt-4 pt-3 border-t border-coffee-100 flex gap-2 flex-wrap">
@@ -213,6 +215,6 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
           )}
         </div>
       )}
-    </button>
+    </div>
   );
 }
