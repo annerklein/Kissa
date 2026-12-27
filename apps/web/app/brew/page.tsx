@@ -9,7 +9,6 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import React from 'react';
 import { GrinderCard } from '../../components/GrinderCard';
-import { ServingsControl } from '../../components/ServingsControl';
 import { RecipeCard } from '../../components/RecipeCard';
 import { addToQueue } from '../../lib/offline-queue';
 import { Logo } from '../../components/Logo';
@@ -98,8 +97,7 @@ function BrewSession({ searchParams }: { searchParams: ReturnType<typeof useSear
   // and the recipe is dialled against the frozen coffee's paused age.
   const fromFrozen = searchParams.get('fromFrozen') === '1';
 
-  const [servingOverride, setServings] = useState<number>();
-  const [gramsOverride, setGramsPerServing] = useState<number>();
+  const [doseInput, setDoseInput] = useState<string>();
   const { data, isLoading, error } = useQuery({
     queryKey: ['brew-screen', bagId, methodId, fromFrozen],
     queryFn: () => fetchBrewScreen(bagId!, methodId!, fromFrozen),
@@ -155,12 +153,13 @@ function BrewSession({ searchParams }: { searchParams: ReturnType<typeof useSear
   }
 
   const { bag, method, currentGrinderSetting, scaledRecipe } = data;
-  const servings = servingOverride ?? scaledRecipe.servings;
-  const gramsPerServing = gramsOverride ?? scaledRecipe.gramsPerServing;
   const targetSetting = scaledRecipe.grindSize ?? 20;
 
-  // Calculate scaled values
-  const dose = servings * gramsPerServing;
+  // Use the original recipe dose from the existing brew-screen response.
+  const recipeDose = scaledRecipe.gramsPerServing;
+  const enteredDose = Number(doseInput ?? recipeDose);
+  const invalidDose = !Number.isFinite(enteredDose) || enteredDose < 0.1;
+  const dose = invalidDose ? recipeDose : enteredDose;
   const water = scaledRecipe.ratio ? dose * scaledRecipe.ratio : 0;
   const scaleFactor = scaledRecipe.dose ? dose / scaledRecipe.dose : 1;
 
@@ -208,8 +207,21 @@ function BrewSession({ searchParams }: { searchParams: ReturnType<typeof useSear
           <GrinderCard current={currentGrinderSetting} target={targetSetting}
             onApply={(setting) => grinderMutation.mutate(setting)} isApplying={grinderMutation.isPending} />
           {grinderMutation.error && <p role="alert">{grinderMutation.error.message}</p>}
-          <ServingsControl servings={servings} gramsPerServing={gramsPerServing}
-            onServingsChange={setServings} onGramsChange={setGramsPerServing} />
+          <div className="card">
+            <label className="bar section-title mb-0">
+              Coffee dose (g)
+              <input
+                className="input-field max-w-28 text-right tabular-nums"
+                type="number"
+                inputMode="decimal"
+                min="0.1"
+                step="any"
+                value={doseInput ?? recipeDose}
+                onChange={(event) => setDoseInput(event.target.value)}
+                aria-invalid={invalidDose}
+              />
+            </label>
+          </div>
         </>
       )}
       {saved && <p className="saved" role="status">{saved.queued
@@ -228,9 +240,10 @@ function BrewSession({ searchParams }: { searchParams: ReturnType<typeof useSear
           </div>
         ) : (
           <>
-            {overdrawn && <p role="alert">Only {availableGrams} g left in the {fromFrozen ? 'freezer' : 'tube'}. Reduce the dose.</p>}
+            {invalidDose && <p role="alert">Enter a coffee dose of at least 0.1 g.</p>}
+            {!invalidDose && overdrawn && <p role="alert">Only {availableGrams} g left in the {fromFrozen ? 'freezer' : 'tube'}. Reduce the dose.</p>}
             {brewMutation.error && <p role="alert">{brewMutation.error.message}</p>}
-            <button className="btn-primary w-full" disabled={brewMutation.isPending || overdrawn}
+            <button className="btn-primary w-full" disabled={brewMutation.isPending || invalidDose || overdrawn}
               onClick={() => brewMutation.mutate(brewData)}>
               {brewMutation.isPending ? 'Saving…' : 'Log brew'}
             </button>

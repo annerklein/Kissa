@@ -40,8 +40,7 @@ export default function OnboardingPage() {
   const [step, setStep] = useState(0);
 
   // Settings
-  const [servings, setServings] = useState(2);
-  const [gramsPerServing, setGramsPerServing] = useState(15);
+  const [defaultDose, setDefaultDose] = useState(15);
 
   // Grinder
   const [grinderModel, setGrinderModel] = useState('Comandante C40');
@@ -71,7 +70,7 @@ export default function OnboardingPage() {
 
   const steps = [
     { title: 'Welcome', icon: '☕' },
-    { title: 'Household', icon: '🏠' },
+    { title: 'Coffee dose', icon: '☕' },
     { title: 'Grinder', icon: '⚙️' },
     { title: 'First Bean', icon: '🫘' },
     { title: 'Ready!', icon: '🎉' },
@@ -85,7 +84,7 @@ export default function OnboardingPage() {
 
   const handleSubmit = () => {
     mutation.mutate({
-      settings: { defaultServings: servings, gramsPerServing },
+      settings: { defaultServings: 1, gramsPerServing: defaultDose },
       grinder: { model: grinderModel, currentSetting: grinderSetting },
       beans: beans.filter((b) => b.roasterName && b.name),
     });
@@ -127,7 +126,7 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        {/* Step 1: Household */}
+        {/* Step 1: Default dose */}
         {step === 1 && (
           <div>
             <div className="text-center mb-8">
@@ -136,40 +135,16 @@ export default function OnboardingPage() {
               <p className="text-coffee-500 mt-2">Default brewing preferences</p>
             </div>
 
-            <div className="card mb-4">
-              <label className="section-title mb-4">
-                <span>👥</span>
-                Default servings
-              </label>
-              <div className="flex items-center justify-center gap-6">
-                <button
-                  onClick={() => setServings(Math.max(1, servings - 1))}
-                  className="w-14 h-14 rounded-full bg-gradient-to-br from-coffee-100 to-coffee-200 text-coffee-700 font-bold text-2xl hover:shadow-md transition-all active:scale-95"
-                >
-                  −
-                </button>
-                <span className="text-5xl font-bold text-coffee-800 w-16 text-center">{servings}</span>
-                <button
-                  onClick={() => setServings(Math.min(8, servings + 1))}
-                  className="w-14 h-14 rounded-full bg-gradient-to-br from-coffee-100 to-coffee-200 text-coffee-700 font-bold text-2xl hover:shadow-md transition-all active:scale-95"
-                >
-                  +
-                </button>
-              </div>
-            </div>
-
             <div className="card">
-              <label className="section-title mb-4">
-                <span>⚖️</span>
-                Grams per serving
-              </label>
+              <p className="section-title">Default dose (g)</p>
               <div className="grid grid-cols-4 gap-2">
                 {[12, 15, 18, 20].map((g) => (
                   <button
                     key={g}
-                    onClick={() => setGramsPerServing(g)}
+                    onClick={() => setDefaultDose(g)}
+                    aria-pressed={defaultDose === g}
                     className={`py-4 rounded-xl font-bold text-lg transition-all ${
-                      gramsPerServing === g
+                      defaultDose === g
                         ? 'bg-gradient-to-br from-coffee-800 to-coffee-900 text-white shadow-lg'
                         : 'bg-coffee-100 text-coffee-700 hover:bg-coffee-200'
                     }`}
@@ -334,7 +309,7 @@ export default function OnboardingPage() {
               <div className="space-y-3">
                 <div className="flex items-center gap-3 text-coffee-600">
                   <span className="text-xl">☕</span>
-                  <span>{servings} servings × {gramsPerServing}g = {servings * gramsPerServing}g default dose</span>
+                  <span>{defaultDose} g default dose</span>
                 </div>
                 <div className="flex items-center gap-3 text-coffee-600">
                   <span className="text-xl">⚙️</span>
