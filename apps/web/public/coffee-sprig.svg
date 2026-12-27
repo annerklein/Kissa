@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 104" fill="none">
+  <defs>
+    <g id="leaf" stroke="#90ac8d" stroke-width="1.2" stroke-linejoin="round">
+      <path fill="#345c49" d="M0 0Q4-14 17-15T38-12Q50-10 60 0Q50-1 42 6T21 12Q9 12 0 0Z"/>
+      <path d="M0 0Q25-5 56 0M8-1l10-13M18-2l10-12M30-2l8-9M10-1l10 12M23-2l10 11M35-2l8 7"/>
+    </g>
+    <g id="fruit">
+      <ellipse rx="7" ry="8" fill="#dd7049" stroke="#163d33" stroke-width="1.5"/>
+      <path d="M-4-2q0-3 3-3" stroke="#ffd8a5" stroke-width="1.5" stroke-linecap="round"/>
+      <circle cx="2" cy="5" r="1" fill="#7e3922"/>
+    </g>
+  </defs>
+  <path d="M-5 93Q35 62 82 54T177 11" stroke="#ccba82" stroke-width="2"/>
+  <use href="#leaf" transform="translate(48 62) rotate(-121) scale(.95)"/>
+  <use href="#leaf" transform="translate(53 62) rotate(37)"/>
+  <use href="#leaf" transform="translate(78 55) rotate(-80)"/>
+  <use href="#leaf" transform="translate(104 48) rotate(21) scale(1.18)"/>
+  <use href="#leaf" transform="translate(121 41) rotate(-116) scale(.87)"/>
+  <use href="#leaf" transform="translate(123 39) rotate(-31)"/>
+  <use href="#fruit" x="48" y="57"/><use href="#fruit" x="59" y="48"/><use href="#fruit" x="62" y="62"/>
+  <use href="#fruit" x="97" y="40"/><use href="#fruit" x="108" y="50"/><use href="#fruit" x="95" y="55"/>
+</svg>

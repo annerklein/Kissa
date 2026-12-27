@@ -1,5 +1,7 @@
 'use client';
 
+import { RoasterMark } from './RoasterMark';
+
 import { Arrow } from './Arrow';
 
 import Link from 'next/link';
@@ -25,7 +27,7 @@ export interface AvailableBag extends Stock {
     name: string;
     originCountry?: string;
     originRegion?: string;
-    roaster: { name: string };
+    roaster: { name: string; logoUrl?: string | null };
     recipes: { methodId: string }[];
   };
 }
@@ -48,12 +50,15 @@ export function AvailableBeanCard({ bag, methodId, frozen, methods, onMove, onPo
 
   return (
     <article className={frozen ? 'coffee-row cold' : 'coffee-row'}>
-      <div className="bar">
-        <span className="eyebrow">{bean.roaster.name}</span>
+      <div className="identity">
+        <RoasterMark roaster={bean.roaster} />
+        <div>
+          <span className="eyebrow">{bean.roaster.name}</span>
+          <h3><Link href={'/beans/' + bean.id}>{bean.name}</Link></h3>
+        </div>
         <button className="more" type="button" aria-label={'Manage ' + bean.name}
           aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>•••</button>
       </div>
-      <h3><Link href={'/beans/' + bean.id}>{bean.name}</Link></h3>
       <div className="facts">
         {bean.originCountry && <CountryFlag country={bean.originCountry} size="sm" showName />}
         {age != null && <span>{age}d off roast</span>}

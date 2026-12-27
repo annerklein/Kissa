@@ -1,5 +1,7 @@
 'use client';
 
+import { RoasterMark } from './RoasterMark';
+
 interface BeanRankingItem {
   bean: {
     id: string;
@@ -17,7 +19,7 @@ interface BeanRankingListProps {
   onBeanClick: (id: string) => void;
 }
 
-const rankBadges = ['🥇', '🥈', '🥉'];
+
 
 export function BeanRankingList({ beans, onBeanClick }: BeanRankingListProps) {
   if (beans.length === 0) {
@@ -34,21 +36,14 @@ export function BeanRankingList({ beans, onBeanClick }: BeanRankingListProps) {
         <button
           key={item.bean.id}
           onClick={() => onBeanClick(item.bean.id)}
-          className="card w-full flex items-center gap-4 hover:scale-[1.02] active:scale-[0.98] transition-all duration-300"
+          className="card w-full flex items-center gap-2 sm:gap-4 hover:scale-[1.02] active:scale-[0.98] transition-all duration-300"
         >
-          {/* Rank */}
-          <div className={`w-10 h-10 rounded-full flex items-center justify-center text-lg font-bold ${
-            index < 3 
-              ? 'bg-gradient-to-br from-amber-100 to-amber-200' 
-              : 'bg-coffee-100 text-coffee-600'
-          }`}>
-            {index < 3 ? rankBadges[index] : index + 1}
-          </div>
-
+          <span className="eyebrow">{index + 1}</span>
+          <RoasterMark small roaster={item.bean.roaster} />
           {/* Bean info */}
           <div className="flex-1 text-left min-w-0">
-            <p className="font-semibold text-coffee-800 truncate">{item.bean.name}</p>
-            <p className="text-sm text-coffee-500 truncate">
+            <p className="font-semibold text-coffee-800 break-words">{item.bean.name}</p>
+            <p className="text-sm text-coffee-500 break-words">
               {item.bean.roaster.name}
               {item.bean.process && (
                 <span className="ml-2 text-coffee-400">• {item.bean.process}</span>

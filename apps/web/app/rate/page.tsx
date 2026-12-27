@@ -1,5 +1,9 @@
 'use client';
 
+import { ActionIcon } from '../../components/ActionIcon';
+
+import { RoasterMark } from '../../components/RoasterMark';
+
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -157,7 +161,10 @@ function RatePageContent() {
     return (
       <main className="min-h-screen bg-gradient-to-br from-coffee-50 via-white to-coffee-100 p-4">
         <div className="max-w-2xl mx-auto pt-8">
-          {/* Score display */}
+          <div className="identity profile">
+          <RoasterMark roaster={brew.bag.bean.roaster} />
+          <div><p className="eyebrow">{brew.bag.bean.roaster.name}</p><h1>{brew.bag.bean.name}</h1></div>
+        </div>
           <div className="card-highlight text-center py-12 mb-6 animate-scale-in">
             <p className="text-coffee-300 text-sm uppercase tracking-wide mb-2">Your Score</p>
             <div className="relative inline-block">
@@ -219,16 +226,19 @@ function RatePageContent() {
   return (
     <main className="min-h-screen bg-gradient-to-br from-coffee-50 via-white to-coffee-100">
       <header className="worktop rate-heading">
-        <p className="eyebrow">{brew.bag.bean.roaster.name} · {brew.method.displayName}</p>
+        <div className="identity profile">
+          <RoasterMark roaster={brew.bag.bean.roaster} />
+          <div><p className="eyebrow">{brew.bag.bean.roaster.name} · {brew.method.displayName}</p>
         <h1>Rate your brew</h1>
-        <p>{brew.bag.bean.name}</p>
+        <p>{brew.bag.bean.name}</p></div>
+        </div>
       </header>
       <div className="max-w-2xl mx-auto px-4 pb-36">
         {/* Drawdown time (V60 only) */}
         {isV60 && (
           <div className="card mb-4 animate-slide-up" style={{ animationDelay: '0.1s' }}>
             <label className="section-title mb-3">
-              <span>⏱️</span>
+              <span><ActionIcon name="clock" /></span>
               Drawdown time
             </label>
             <div className="flex items-center gap-3">
@@ -248,13 +258,12 @@ function RatePageContent() {
         {/* Rating sliders */}
         <div className="card mb-4 animate-slide-up" style={{ animationDelay: '0.2s' }}>
           <h3 className="section-title mb-6">
-            <span>🎯</span>
+            <span><ActionIcon name="settings" /></span>
             How does it taste?
           </h3>
           
           <RatingSlider
             label="Balance"
-            icon="⚖️"
             value={sliders.balance}
             onChange={(v) => setSliders({ ...sliders, balance: v })}
             leftLabel="Sour"
@@ -264,7 +273,6 @@ function RatePageContent() {
           
           <RatingSlider
             label="Sweetness"
-            icon="🍯"
             value={sliders.sweetness}
             onChange={(v) => setSliders({ ...sliders, sweetness: v })}
             leftLabel="Low"
@@ -273,7 +281,6 @@ function RatePageContent() {
           
           <RatingSlider
             label="Clarity"
-            icon="✨"
             value={sliders.clarity}
             onChange={(v) => setSliders({ ...sliders, clarity: v })}
             leftLabel="Muddy"
@@ -282,7 +289,6 @@ function RatePageContent() {
           
           <RatingSlider
             label="Body"
-            icon="💪"
             value={sliders.body}
             onChange={(v) => setSliders({ ...sliders, body: v })}
             leftLabel="Light"
@@ -291,7 +297,6 @@ function RatePageContent() {
           
           <RatingSlider
             label="Finish"
-            icon="🌟"
             value={sliders.finish}
             onChange={(v) => setSliders({ ...sliders, finish: v })}
             leftLabel="Short"
@@ -302,13 +307,13 @@ function RatePageContent() {
         {/* Tasting notes */}
         <div className="card mb-4 animate-slide-up" style={{ animationDelay: '0.3s' }}>
           <h3 className="section-title mb-2">
-            <span>👅</span>
+            <span><ActionIcon name="taste" /></span>
             Tasting notes
             <span className="text-xs text-coffee-400 font-normal ml-2">(optional)</span>
           </h3>
           {expectedNotes.length > 0 && (
             <p className="text-xs text-coffee-400 mb-4 flex items-center gap-1">
-              <span>📋</span>
+              <span><ActionIcon name="notes" /></span>
               Roaster says: {expectedNotes.join(', ')}
             </p>
           )}
@@ -321,7 +326,7 @@ function RatePageContent() {
         {/* Notes */}
         <div className="card mb-4 animate-slide-up" style={{ animationDelay: '0.4s' }}>
           <label className="section-title mb-3">
-            <span>📝</span>
+            <span><ActionIcon name="notes" /></span>
             Notes
             <span className="text-xs text-coffee-400 font-normal ml-2">(optional)</span>
           </label>
@@ -353,7 +358,7 @@ function RatePageContent() {
               </>
             ) : (
               <>
-                <span>⭐</span>
+                <ActionIcon name="check" />
                 Submit Rating
               </>
             )}

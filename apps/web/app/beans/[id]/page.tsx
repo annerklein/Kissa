@@ -1,5 +1,11 @@
 'use client';
 
+import { ActionIcon } from '../../../components/ActionIcon';
+
+import { Arrow } from '../../../components/Arrow';
+
+import { RoasterMark } from '../../../components/RoasterMark';
+
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
 import { formatRoastDate, formatLastBrewed } from '@kissa/shared';
@@ -328,25 +334,27 @@ export default function BeanProfilePage() {
               onClick={() => router.back()}
               className="text-coffee-500 mb-2"
             >
-              ← Back
+              <Arrow back /> Back
             </button>
-            <p className="text-sm text-coffee-500">{bean.roaster.name}</p>
-            <h1 className="text-2xl font-bold text-coffee-900">{bean.name}</h1>
           </div>
           <div className="flex gap-2">
             <button
               onClick={startEditingBean}
               className="px-3 py-2 text-sm font-medium text-coffee-600 bg-coffee-100 hover:bg-coffee-200 rounded-lg transition-colors"
             >
-              ✏️ Edit
+              Edit
             </button>
             <button
               onClick={() => setConfirmState({ type: 'deleteBean' })}
               className="px-3 py-2 text-sm font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors"
             >
-              🗑 Delete
+              Delete
             </button>
           </div>
+        </div>
+        <div className="identity profile">
+          <RoasterMark roaster={bean.roaster} />
+          <div><p className="eyebrow">{bean.roaster.name}</p><h1>{bean.name}</h1></div>
         </div>
       </header>
 
@@ -416,7 +424,7 @@ export default function BeanProfilePage() {
             onClick={() => setIsEditingRecipes(!isEditingRecipes)}
             className="text-sm font-medium text-coffee-600 hover:text-coffee-800 flex items-center gap-1"
           >
-            ⚙️ {isEditingRecipes ? 'Hide' : 'Edit'} Recipes
+            {isEditingRecipes ? 'Hide' : 'Edit'} Recipes
           </button>
         </div>
 
@@ -450,7 +458,7 @@ export default function BeanProfilePage() {
                           onClick={() => setExpandedMethodId(isExpanded ? null : `bean-${method.id}`)}
                           className="text-xs text-coffee-600 hover:text-coffee-800"
                         >
-                          {isExpanded ? 'Collapse ▲' : 'Edit Recipe ▼'}
+                          {isExpanded ? 'Collapse' : 'Edit Recipe'}
                         </button>
                         <button
                           onClick={() => {
@@ -459,7 +467,7 @@ export default function BeanProfilePage() {
                           className="ml-2 text-red-500 hover:text-red-700 text-xs"
                           title="Remove this method from this bean"
                         >
-                          ✕
+                          ×
                         </button>
                       </div>
                     ) : (
@@ -616,9 +624,9 @@ export default function BeanProfilePage() {
                               targetId: brew.id,
                               targetName: new Date(brew.brewedAt).toLocaleDateString()
                             })}
-                            className="px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-100 rounded transition-colors"
+                            aria-label="Delete brew" className="px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-100 rounded transition-colors"
                           >
-                            🗑
+                            <ActionIcon name="delete" />
                           </button>
                         </div>
                       ))}

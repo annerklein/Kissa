@@ -1,5 +1,11 @@
 'use client';
 
+import { ActionIcon } from '../../../components/ActionIcon';
+
+import { Arrow } from '../../../components/Arrow';
+
+import { RoasterMark } from '../../../components/RoasterMark';
+
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -90,18 +96,11 @@ export default function RoasterDetailPage() {
           onClick={() => router.push('/roasters')}
           className="text-coffee-500 mb-3 hover:text-coffee-700 transition-colors"
         >
-          ← Back to Roasters
+          <Arrow back /> Back to Roasters
         </button>
 
         <div className="flex items-start gap-4">
-          {/* Logo */}
-          <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-coffee-100 to-coffee-200 flex items-center justify-center flex-shrink-0 overflow-hidden shadow-sm p-2">
-            {roaster.logoUrl ? (
-              <img src={roaster.logoUrl} alt={roaster.name} className="w-full h-full object-contain" />
-            ) : (
-              <span className="text-3xl">☕</span>
-            )}
-          </div>
+          <RoasterMark roaster={roaster} />
 
           {/* Roaster Info */}
           <div className="flex-1 min-w-0">
@@ -121,7 +120,7 @@ export default function RoasterDetailPage() {
                   rel="noopener noreferrer"
                   className="badge bg-blue-100 text-blue-700 text-xs hover:bg-blue-200 transition-colors"
                 >
-                  🌐 Website
+                  <ActionIcon name="website" /> Website
                 </a>
               )}
             </div>
@@ -174,12 +173,12 @@ export default function RoasterDetailPage() {
                 <Link
                   key={bean.id}
                   href={`/beans/${bean.id}`}
-                  className="card block hover:scale-[1.02] active:scale-[0.98] transition-all duration-300 animate-slide-up"
-                  style={{ animationDelay: `${index * 0.05}s` }}
+                  className="card block transition-all duration-300 animate-slide-up"
                 >
-                  <div className="flex justify-between items-start gap-4">
+                  <div className="identity library-bean">
+                <RoasterMark roaster={roaster} />
                     <div className="flex-1 min-w-0">
-                      <h3 className="font-display font-bold text-xl text-coffee-900 truncate">
+                      <h3 className="font-display font-bold text-xl text-coffee-900 break-words">
                         {bean.name}
                       </h3>
 

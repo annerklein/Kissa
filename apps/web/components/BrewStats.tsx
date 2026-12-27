@@ -1,5 +1,7 @@
 'use client';
 
+import { RoasterMark } from './RoasterMark';
+
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -81,6 +83,15 @@ function formatScore(score: number | null): string {
 
 export function BrewStats() {
   const router = useRouter();
+  const { data: beans } = useQuery<Array<{ id: string; roaster: { name: string; logoUrl?: string | null } }>>({
+    queryKey: ['beans'],
+    queryFn: async () => {
+      const response = await fetch(API_URL + '/api/beans');
+      if (!response.ok) throw new Error('Could not load roasters');
+      return response.json();
+    },
+  });
+  const roasters = new Map(beans?.map(bean => [bean.id, bean.roaster]));
   const [period, setPeriod] = useState<Period>('all');
 
   const { data: stats, isLoading } = useQuery({
@@ -102,7 +113,7 @@ export function BrewStats() {
   return (
     <div>
       {/* Period Filter */}
-      <div className="flex gap-2 mb-6 animate-slide-up" style={{ animationDelay: '0.1s' }}>
+      <div className="periods flex gap-2 mb-6 animate-slide-up" style={{ animationDelay: '0.1s' }}>
         {PERIOD_OPTIONS.map((opt) => (
           <button
             key={opt.value}
@@ -127,23 +138,25 @@ export function BrewStats() {
       ) : (
         <div className="space-y-6">
           {/* Summary Cards */}
-          <div className="grid grid-cols-2 gap-3 animate-slide-up" style={{ animationDelay: '0.15s' }}>
-            <SummaryCard label="Total Brews" value={stats.totalBrews.toString()} icon="☕" subtitle={`${stats.ratedBrews} rated`} />
-            <SummaryCard label="Avg Score" value={formatScore(stats.avgScore)} icon="⭐" />
+          <div className="summary-grid grid grid-cols-2 gap-3 sm:grid-cols-4" style={{ animationDelay: '0.15s' }}>
+            <SummaryCard label="Total Brews" value={stats.totalBrews.toString()} subtitle={`${stats.ratedBrews} rated`} />
+            <SummaryCard label="Avg Score" value={formatScore(stats.avgScore)} />
             <SummaryCard
               label="Best Score"
               value={formatScore(stats.bestScore)}
-              icon="🏆"
-              subtitle={stats.bestScoreBean ? stats.bestScoreBean.beanName : undefined}
+
+              subtitle={stats.bestScoreBean && <span className="stat-winner">
+                <RoasterMark small roaster={roasters.get(stats.bestScoreBean.beanId) ?? { name: stats.bestScoreBean.roasterName }} />
+                {stats.bestScoreBean.beanName}
+              </span>}
             />
-            <SummaryCard label="Beans Tried" value={stats.uniqueBeans.toString()} icon="🫘" />
+            <SummaryCard label="Beans Tried" value={stats.uniqueBeans.toString()} />
           </div>
 
           {/* Brew Activity Chart */}
           {stats.brewActivity.length > 0 && (
             <div className="card animate-slide-up" style={{ animationDelay: '0.2s' }}>
               <h3 className="section-title">
-                <span>📊</span>
                 Brew Activity
               </h3>
               <div className="flex items-stretch gap-[2px] h-24 mt-2">
@@ -183,7 +196,6 @@ export function BrewStats() {
           {stats.methodBreakdown.length > 0 && (
             <div className="card animate-slide-up" style={{ animationDelay: '0.25s' }}>
               <h3 className="section-title">
-                <span>🔧</span>
                 By Method
               </h3>
               <div className="space-y-3">
@@ -211,7 +223,6 @@ export function BrewStats() {
           {stats.avgSliders.balance !== null && (
             <div className="card animate-slide-up" style={{ animationDelay: '0.3s' }}>
               <h3 className="section-title">
-                <span>📈</span>
                 Avg Rating Profile
               </h3>
               <div className="space-y-3">
@@ -244,7 +255,6 @@ export function BrewStats() {
           {stats.topBeans.length > 0 && (
             <div className="card animate-slide-up" style={{ animationDelay: '0.35s' }}>
               <h3 className="section-title">
-                <span>🏅</span>
                 Top Beans
               </h3>
               <div className="space-y-2">
@@ -257,6 +267,7 @@ export function BrewStats() {
                     <span className="text-lg font-display font-bold text-coffee-400 w-6 text-center">
                       {i + 1}
                     </span>
+                    <RoasterMark small roaster={roasters.get(bean.beanId) ?? { name: bean.roasterName }} />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-coffee-800 truncate">{bean.beanName}</p>
                       <p className="text-xs text-coffee-500 truncate">{bean.roasterName}</p>
@@ -275,7 +286,6 @@ export function BrewStats() {
           {stats.topTastingNotes.length > 0 && (
             <div className="card animate-slide-up" style={{ animationDelay: '0.4s' }}>
               <h3 className="section-title">
-                <span>👅</span>
                 Top Tasting Notes
               </h3>
               <div className="flex flex-wrap gap-2">
@@ -296,7 +306,6 @@ export function BrewStats() {
           {stats.daysOffRoastStats && stats.daysOffRoastStats.totalTracked > 0 && (
             <div className="card animate-slide-up" style={{ animationDelay: '0.45s' }}>
               <h3 className="section-title">
-                <span>📅</span>
                 Days Off Roast
               </h3>
               <div className="grid grid-cols-2 gap-3 mb-4">
@@ -323,6 +332,7 @@ export function BrewStats() {
                         key={bean.beanId}
                         className="flex items-center gap-2 p-2 rounded-lg bg-coffee-50/50"
                       >
+                        <RoasterMark small roaster={roasters.get(bean.beanId) ?? { name: bean.roasterName }} />
                         <div className="flex-1 min-w-0">
                           <p className="text-xs font-medium text-coffee-800 truncate">{bean.beanName}</p>
                           <p className="text-[10px] text-coffee-400 truncate">{bean.roasterName}</p>
@@ -348,14 +358,14 @@ export function BrewStats() {
   );
 }
 
-function SummaryCard({ label, value, icon, subtitle }: { label: string; value: string; icon: string; subtitle?: string }) {
+function SummaryCard({ label, value, subtitle }: { label: string; value: string; subtitle?: React.ReactNode }) {
   return (
     <div className="card-flat text-center">
-      <p className="text-2xl mb-1">{icon}</p>
+
       <p className="text-2xl font-display font-bold text-coffee-800">{value}</p>
       <p className="text-xs text-coffee-500 mt-0.5">{label}</p>
       {subtitle && (
-        <p className="text-[10px] text-coffee-400 mt-0.5 truncate px-1">{subtitle}</p>
+        <p className="text-xs text-coffee-400 mt-1">{subtitle}</p>
       )}
     </div>
   );

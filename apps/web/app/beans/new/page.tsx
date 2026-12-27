@@ -1,5 +1,11 @@
 'use client';
 
+import { ActionIcon } from '../../../components/ActionIcon';
+
+import { Arrow } from '../../../components/Arrow';
+
+import { RoasterMark } from '../../../components/RoasterMark';
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -145,11 +151,12 @@ export default function NewBeanPage() {
     return defaults[methodName] || { grinderTarget: 40 };
   };
 
+  const selectedRoaster = roasters?.find((item: { id: string }) => item.id === roasterId);
   return (
     <main className="min-h-screen p-4 max-w-2xl mx-auto pb-24">
       <header className="mb-6">
         <button onClick={() => router.back()} className="text-coffee-500 mb-2">
-          ← Back
+          <Arrow back /> Back
         </button>
         <h1 className="text-2xl font-bold text-coffee-900">Add New Bean</h1>
       </header>
@@ -169,21 +176,24 @@ export default function NewBeanPage() {
           <label className="block text-sm text-coffee-500 mb-2">Roaster *</label>
           {roasters?.length > 0 ? (
             <>
-              <select
-                value={roasterId}
-                onChange={(e) => {
-                  setRoasterId(e.target.value);
-                  if (e.target.value) setNewRoasterName('');
-                }}
-                className="w-full px-4 py-2 border border-coffee-200 rounded-lg mb-2"
-              >
-                <option value="">Select or add new...</option>
-                {roasters.map((r: any) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center gap-3 mb-2">
+                {selectedRoaster && <RoasterMark small roaster={selectedRoaster} />}
+                <select aria-label="Roaster"
+                  value={roasterId}
+                  onChange={(e) => {
+                    setRoasterId(e.target.value);
+                    if (e.target.value) setNewRoasterName('');
+                  }}
+                  className="input-field min-w-0"
+                >
+                  <option value="">Select or add new...</option>
+                  {roasters.map((r: any) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               {!roasterId && (
                 <input
                   type="text"
@@ -368,7 +378,7 @@ export default function NewBeanPage() {
                         isSelected ? 'bg-coffee-700 text-white' : 'bg-coffee-100 text-coffee-400'
                       }`}
                     >
-                      {isSelected ? '✓' : ''}
+                      {isSelected && <ActionIcon name="check" />}
                     </div>
                     <span className={`font-semibold ${isSelected ? 'text-coffee-800' : 'text-coffee-500'}`}>
                       {method.displayName}

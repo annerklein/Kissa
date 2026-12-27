@@ -1,5 +1,7 @@
 'use client';
 
+import { RoasterMark } from '../../components/RoasterMark';
+
 import { Arrow } from '../../components/Arrow';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -189,8 +191,11 @@ function BrewSession({ searchParams }: { searchParams: ReturnType<typeof useSear
     <main className="worktop brew-view">
       <header>
         <button onClick={() => router.push('/')} className="back"><Arrow back /> Rotation</button>
-        <p className="eyebrow">{bag.bean.roaster.name} · {method.displayName}</p>
-        <h1>{bag.bean.name}</h1>
+        <div className="identity profile">
+          <RoasterMark roaster={bag.bean.roaster} />
+          <div><p className="eyebrow">{bag.bean.roaster.name} · {method.displayName}</p>
+        <h1>{bag.bean.name}</h1></div>
+        </div>
         <p className={fromFrozen ? 'ice' : 'subtle'}>
           {fromFrozen ? 'From freezer' : bag.tubePosition ? bag.tubePosition.toLowerCase() + ' tube' : 'In rotation'}
           {sourceDaysOffRoast != null && ' · ' + sourceDaysOffRoast + ' days off roast'}

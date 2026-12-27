@@ -424,7 +424,7 @@ function MapContent({
                 {dataByCountry[selectedCountry].count} bean
                 {dataByCountry[selectedCountry].count !== 1 ? 's' : ''}
                 {dataByCountry[selectedCountry].avgScore &&
-                  ` · ${dataByCountry[selectedCountry].avgScore!.toFixed(1)}★`}
+                  ` · ${dataByCountry[selectedCountry].avgScore!.toFixed(1)}/10`}
               </p>
             </div>
           </div>

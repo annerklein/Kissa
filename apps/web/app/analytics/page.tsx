@@ -1,5 +1,7 @@
 'use client';
 
+import { Arrow } from '../../components/Arrow';
+
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -47,27 +49,19 @@ export default function AnalyticsPage() {
   });
 
   return (
-    <main className="min-h-screen px-3 sm:px-4 pt-4 max-w-4xl mx-auto pb-24">
+    <main className="worktop">
       <header className="library-heading"><h1>Explore</h1></header>
       {/* Tab Toggle */}
-      <div className="flex gap-2 mb-6">
+      <div className="switcher">
         <button
           onClick={() => setTab('map')}
-          className={`px-5 py-2.5 rounded-xl font-medium transition-all ${
-            tab === 'map'
-              ? 'bg-gradient-to-br from-coffee-800 to-coffee-900 text-white shadow-lg'
-              : 'bg-coffee-100 text-coffee-600 hover:bg-coffee-200'
-          }`}
+          aria-pressed={tab === 'map'}
         >
           Origins
         </button>
         <button
           onClick={() => setTab('stats')}
-          className={`px-5 py-2.5 rounded-xl font-medium transition-all ${
-            tab === 'stats'
-              ? 'bg-gradient-to-br from-coffee-800 to-coffee-900 text-white shadow-lg'
-              : 'bg-coffee-100 text-coffee-600 hover:bg-coffee-200'
-          }`}
+          aria-pressed={tab === 'stats'}
         >
           Activity
         </button>
@@ -129,7 +123,7 @@ export default function AnalyticsPage() {
                     onClick={() => setSelectedCountry(null)}
                     className="btn-ghost mb-4 flex items-center gap-1"
                   >
-                    <span>←</span> Back to all countries
+                    <span><Arrow back /></span> Back to all countries
                   </button>
 
                   {countryLoading ? (

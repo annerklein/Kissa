@@ -81,7 +81,7 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
                 statusColors[bag.status] || statusColors.OPEN
               }`}
             >
-              {isFrozen ? '❄ frozen' : bag.status.toLowerCase()}
+              {isFrozen ? 'frozen' : bag.status.toLowerCase()}
             </span>
             {bag.isFrozenBag && !isFrozen && (
               <span className="px-2 py-0.5 rounded-full text-xs bg-cyan-50 text-cyan-500">
@@ -107,7 +107,7 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
           {/* Frozen portion alongside coffee still in the tube */}
           {!isFrozen && pools.hasFrozenPortion && (bag.frozenGrams ?? 0) > 0 && (
             <p className="text-xs text-cyan-600 mt-1">
-              ❄ {bag.frozenGrams}g frozen
+              {bag.frozenGrams}g frozen
               {pools.frozenDaysOffRoast !== null
                 ? ` · ${pools.frozenDaysOffRoast}d off roast, paused`
                 : ''}
@@ -164,7 +164,7 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
               }}
               className="flex-1 px-3 py-2 text-sm font-medium text-cyan-700 bg-cyan-50 hover:bg-cyan-100 rounded-lg transition-colors"
             >
-              🔥 Thaw
+              Thaw
             </button>
           )}
           {/* Thaw portion button */}
@@ -176,7 +176,7 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
               }}
               className="flex-1 px-3 py-2 text-sm font-medium text-cyan-700 bg-cyan-50 hover:bg-cyan-100 rounded-lg transition-colors"
             >
-              🔥 Thaw Portion
+              Thaw Portion
             </button>
           )}
           {/* Freeze button */}
@@ -188,7 +188,7 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
               }}
               className="flex-1 px-3 py-2 text-sm font-medium text-cyan-700 bg-cyan-50 hover:bg-cyan-100 rounded-lg transition-colors"
             >
-              ❄ Freeze
+              Freeze
             </button>
           )}
           {bag.status !== 'FINISHED' && !isFrozen && onMarkFinished && (
@@ -199,7 +199,7 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
               }}
               className="flex-1 px-3 py-2 text-sm font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg transition-colors"
             >
-              ✓ Mark Finished
+              Mark Finished
             </button>
           )}
           {onDelete && (
@@ -210,7 +210,7 @@ export function BagCard({ bag, onSelect, onMarkFinished, onDelete, onFreeze, onU
               }}
               className="flex-1 px-3 py-2 text-sm font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors"
             >
-              🗑 Delete
+              Delete
             </button>
           )}
         </div>

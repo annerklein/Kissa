@@ -1,5 +1,7 @@
 'use client';
 
+import { RoasterMark } from '../../components/RoasterMark';
+
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -70,6 +72,12 @@ export default function BeansPage() {
         ))}
       </div>
       <p className="subtle mb-4">{shown.length} of {beans.length} coffees</p>
+      {shown.length === 0 && beans.length > 0 && (
+        <div className="card text-center">
+          <p>No coffees match these filters.</p>
+          <button className="btn-ghost" onClick={() => { setSearch(''); setFilter('All'); }}>Clear filters</button>
+        </div>
+      )}
       {beans?.length === 0 ? (
         <div className="card text-center py-12 animate-slide-up">
           <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-gradient-to-br from-coffee-100 to-coffee-200 flex items-center justify-center">
@@ -87,15 +95,15 @@ export default function BeansPage() {
             <button
               key={bean.id}
               onClick={() => router.push(`/beans/${bean.id}`)}
-              className="card w-full text-left hover:scale-[1.02] active:scale-[0.98] transition-all duration-300 animate-slide-up"
-              style={{ animationDelay: `${index * 0.05}s` }}
+              className="card w-full text-left transition-all duration-300 animate-slide-up"
             >
-              <div className="flex justify-between items-start gap-4">
+              <div className="identity library-bean">
+                <RoasterMark roaster={bean.roaster} />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-coffee-500 font-medium truncate">
                     {bean.roaster?.name}
                   </p>
-                  <h3 className="font-display font-bold text-xl text-coffee-900 truncate">
+                  <h3 className="font-display font-bold text-xl text-coffee-900 break-words">
                     {bean.name}
                   </h3>
                   <div className="flex flex-wrap items-center gap-2 mt-2">

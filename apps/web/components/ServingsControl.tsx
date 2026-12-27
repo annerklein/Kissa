@@ -1,5 +1,7 @@
 'use client';
 
+import { ActionIcon } from './ActionIcon';
+
 import { useState } from 'react';
 
 interface ServingsControlProps {
@@ -21,7 +23,7 @@ export function ServingsControl({
   return (
     <div className="card mb-4">
       <button
-        onClick={() => setIsExpanded(!isExpanded)}
+        aria-expanded={isExpanded} onClick={() => setIsExpanded(!isExpanded)}
         className="w-full flex items-center justify-between"
       >
         <h3 className="section-title mb-0">
@@ -36,7 +38,7 @@ export function ServingsControl({
           <span className={`text-coffee-400 transition-transform duration-200 ${
             isExpanded ? 'rotate-180' : ''
           }`}>
-            ▼
+            <ActionIcon name="down" />
           </span>
         </div>
       </button>

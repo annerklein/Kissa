@@ -42,7 +42,7 @@ export function AddBagModal({ onClose, onSubmit, isSubmitting, defaultFrozen = f
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
       <div className="bg-white rounded-xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl">
         <h2 className="text-xl font-bold mb-4">
-          {isFrozen ? '❄ Freeze Bag' : 'Add New Bag'}
+          {isFrozen ? 'Freeze Bag' : 'Add New Bag'}
         </h2>
 
         <form onSubmit={handleSubmit}>
@@ -99,7 +99,7 @@ export function AddBagModal({ onClose, onSubmit, isSubmitting, defaultFrozen = f
                     : 'bg-cyan-50 text-cyan-700 hover:bg-cyan-100'
                 }`}
               >
-                ❄ Freeze
+                Freeze
               </button>
             </div>
           </div>
@@ -148,7 +148,7 @@ export function AddBagModal({ onClose, onSubmit, isSubmitting, defaultFrozen = f
                   : 'btn-primary'
               }`}
             >
-              {isSubmitting ? (isFrozen ? 'Freezing...' : 'Adding...') : (isFrozen ? '❄ Freeze Bag' : 'Add Bag')}
+              {isSubmitting ? (isFrozen ? 'Freezing...' : 'Adding...') : (isFrozen ? 'Freeze Bag' : 'Add Bag')}
             </button>
           </div>
         </form>

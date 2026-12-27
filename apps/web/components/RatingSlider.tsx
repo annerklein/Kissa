@@ -7,7 +7,6 @@ interface RatingSliderProps {
   leftLabel: string;
   rightLabel: string;
   centerLabel?: string;
-  icon?: string;
 }
 
 export function RatingSlider({
@@ -17,14 +16,13 @@ export function RatingSlider({
   leftLabel,
   rightLabel,
   centerLabel,
-  icon,
 }: RatingSliderProps) {
   const percentage = ((value - 1) / 9) * 100;
   
   return (
     <div className="mb-4">
       <div className="flex justify-between items-center mb-2">
-        <span className="text-sm font-semibold text-coffee-700 flex items-center gap-2">
+        <span className="text-base font-semibold text-coffee-800 flex items-center gap-2">
 
           {label}
         </span>
@@ -35,7 +33,7 @@ export function RatingSlider({
       </div>
       
       {/* Custom slider track */}
-      <div className="relative h-3 bg-gradient-to-r from-coffee-200 via-coffee-300 to-coffee-200 rounded-full">
+      <div className="rating-track relative h-2 bg-coffee-200 rounded-full">
         {/* Progress fill */}
         <div 
           className="absolute h-full rounded-full bg-gradient-to-r from-coffee-600 to-coffee-700 transition-all duration-150"
@@ -49,7 +47,7 @@ export function RatingSlider({
           max={10}
           value={value}
           onChange={(e) => onChange(parseInt(e.target.value))}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+          className="absolute inset-x-0 -top-4 w-full h-10 opacity-0 cursor-pointer"
         />
         
         {/* Custom thumb */}

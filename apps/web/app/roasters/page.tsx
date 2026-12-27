@@ -1,5 +1,9 @@
 'use client';
 
+import { ActionIcon } from '../../components/ActionIcon';
+
+import { RoasterMark } from '../../components/RoasterMark';
+
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -68,7 +72,7 @@ export default function RoastersPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteRoaster(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['roasters'] });
+      queryClient.invalidateQueries();
       setConfirmDelete(null);
     },
   });
@@ -76,7 +80,7 @@ export default function RoastersPage() {
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<Roaster> }) => updateRoaster(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['roasters'] });
+      queryClient.invalidateQueries();
       setEditingRoaster(null);
     },
   });
@@ -84,7 +88,7 @@ export default function RoastersPage() {
   const createMutation = useMutation({
     mutationFn: (data: Partial<Roaster>) => createRoaster(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['roasters'] });
+      queryClient.invalidateQueries();
       setShowAddModal(false);
     },
   });
@@ -101,7 +105,7 @@ export default function RoastersPage() {
   }
 
   return (
-    <main className="min-h-screen px-3 sm:px-4 pt-4 max-w-2xl mx-auto pb-24">
+    <main className="worktop">
       <header className="bar library-heading">
         <h1>Roasters</h1>
         <button className="btn-primary" onClick={() => setShowAddModal(true)}>+ Add roaster</button>
@@ -117,28 +121,20 @@ export default function RoastersPage() {
           <p className="text-coffee-400 text-sm mb-6">Add your first roaster to start tracking</p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {roasters?.map((roaster: Roaster, index: number) => (
+        <div className="coffee-grid roaster-grid">
+          {roasters?.map((roaster: Roaster) => (
             <div
               key={roaster.id}
-              className="card animate-slide-up hover:scale-[1.02] active:scale-[0.98] transition-all duration-300"
-              style={{ animationDelay: `${index * 0.05}s` }}
+              className="card animate-slide-up transition-all duration-300"
             >
               <div className="flex items-start gap-3 sm:gap-4">
                 {/* Clickable area: Logo + Info */}
                 <Link href={`/roasters/${roaster.id}`} className="flex items-start gap-3 sm:gap-4 flex-1 min-w-0">
-                  {/* Logo */}
-                  <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl bg-gradient-to-br from-coffee-100 to-coffee-200 flex items-center justify-center flex-shrink-0 overflow-hidden p-1 sm:p-1.5">
-                    {roaster.logoUrl ? (
-                      <img src={roaster.logoUrl} alt={roaster.name} className="w-full h-full object-contain" />
-                    ) : (
-                      <span className="text-xl sm:text-2xl">☕</span>
-                    )}
-                  </div>
+                  <RoasterMark roaster={roaster} />
 
                   {/* Info */}
                   <div className="flex-1 min-w-0">
-                    <h3 className="font-display font-bold text-base sm:text-lg text-coffee-900 truncate">
+                    <h3 className="font-display font-bold text-base sm:text-lg text-coffee-900 break-words">
                       {roaster.name}
                     </h3>
                     
@@ -162,32 +158,32 @@ export default function RoastersPage() {
                 </Link>
 
                 {/* Actions */}
-                <div className="flex gap-1 sm:gap-2 flex-shrink-0">
+                <div className="roaster-actions">
                   {roaster.website && (
                     <a
                       href={roaster.website}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="p-1.5 sm:p-2 text-blue-500 hover:bg-blue-50 rounded-lg transition-colors"
-                      title="Website"
+                      title="Website" aria-label={"Website · " + roaster.name}
                       onClick={(e) => e.stopPropagation()}
                     >
-                      🌐
+                      <ActionIcon name="website" />
                     </a>
                   )}
                   <button
                     onClick={() => setEditingRoaster(roaster)}
                     className="p-1.5 sm:p-2 text-coffee-500 hover:bg-coffee-100 rounded-lg transition-colors"
-                    title="Edit"
+                    title="Edit" aria-label={"Edit · " + roaster.name}
                   >
-                    ✏️
+                    <ActionIcon name="edit" />
                   </button>
                   <button
                     onClick={() => setConfirmDelete(roaster)}
                     className="p-1.5 sm:p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                    title="Delete"
+                    title="Delete" aria-label={"Delete · " + roaster.name}
                   >
-                    🗑
+                    <ActionIcon name="delete" />
                   </button>
                 </div>
               </div>

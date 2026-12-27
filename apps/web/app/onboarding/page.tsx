@@ -1,5 +1,7 @@
 'use client';
 
+import { Arrow } from '../../components/Arrow';
+
 import { useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -352,12 +354,12 @@ export default function OnboardingPage() {
       <div className="flex gap-4 mt-8 pb-4">
         {step > 0 && (
           <button onClick={() => setStep(step - 1)} className="btn-secondary flex-1">
-            ← Back
+            <Arrow back /> Back
           </button>
         )}
         {step < steps.length - 1 ? (
           <button onClick={() => setStep(step + 1)} className="btn-primary flex-1">
-            Continue →
+            Continue <Arrow />
           </button>
         ) : (
           <button
